@@ -2,7 +2,7 @@
 //
 // Each name shows once, one letter over one line of stitches, and the first
 // Hito's rule sets how that line starts: vowels with a stitch, consonants with a
-// gap (src/pattern.ts). The names then repeat a few times, unlettered.
+// gap (src/pattern.ts). Accented vowels count as vowels here. The names then repeat a few times, unlettered.
 //
 // Vowels and consonants cannot tell Sam & Tim from Sam & Tom, so their stitches
 // are the same. The dots tell them apart: small seeds in the middle of some
@@ -59,8 +59,14 @@ const plan = (first: string, second: string, rule: Rule) => {
   return { a, b, timesA, timesB, packed, bits };
 };
 
+/**
+ * The first Hito's rule, plus vowels it did not know: É, Ö and Å start with a
+ * stitch as E, O and A do, and so do Ø, Æ, Œ and the dotless ı.
+ */
+const startsOn = (letter: string) => isOn(letter) || /^[aeiou\u00f8\u00e6\u0153\u0131]/i.test(letter.normalize('NFD'));
+
 const startsOf = (letters: string[], times: number, reverse: boolean) => {
-  const one = letters.length === 0 ? [false] : letters.map(isOn);
+  const one = letters.length === 0 ? [false] : letters.map(startsOn);
   const all = Array.from({ length: times }, () => one).flat();
   return reverse ? all.toReversed() : all;
 };
@@ -140,7 +146,7 @@ export const letterMarks = (first: string, second: string, rule: Rule): { across
     const marks = letters.map((letter, i): Mark => ({
       text: shown(letter),
       at: place(i),
-      on: isOn(letter),
+      on: startsOn(letter),
       lines: Array.from({ length: times }, (_, t) => place(t * letters.length + i)),
     }));
     return reverse ? marks.toReversed() : marks;

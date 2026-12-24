@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readLetters } from '../src/codec/lettered.ts';
+import { letterMarks, readLetters } from '../src/codec/lettered.ts';
 import { packNames, tidyName, unpackNames } from '../src/codec/names.ts';
 import { cellsOf, LAYOUTS, RULES, startsFrom, stitches, unweave, weave } from '../src/codec/weave.ts';
 import { buildCells } from '../src/pattern.ts';
@@ -95,4 +95,14 @@ test('lettered: one wrong dot in fifty still reads', () => {
   const seen = w.dots.map((row, y) => row.map((on, x) => ((y * row.length + x) % 50 === 7 ? !on : on) ? 1 : -1));
   assert.equal(readLetters(w.h, w.v, seen, 'hito'), null);
   assert.deepEqual(readLetters(w.h, w.v, seen, 'hito', 0.05), { first: 'Olivia', second: 'Noah' });
+});
+
+test('lettered: accented vowels start with a stitch, accented consonants do not', () => {
+  const starts = (name) => letterMarks(name, 'Bo', 'hito').across.map((mark) => mark.on);
+  assert.deepEqual(starts('José'), starts('Jose'));
+  for (const letter of 'ÀéîõüÅǟệơƯøÆœı') assert.deepEqual(starts(letter), [true], letter);
+  for (const letter of 'ÇñŠžłĐßŷ') assert.deepEqual(starts(letter), [false], letter);
+  assert.deepEqual(starts('Zoe\u0308'), starts('Zoë'));
+  // The names still differ: only the stitches match, not the dots.
+  assert.notDeepEqual(weave('José', 'Bo', 'lettered', 'hito').dots, weave('Jose', 'Bo', 'lettered', 'hito').dots);
 });

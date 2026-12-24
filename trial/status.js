@@ -6,6 +6,7 @@ const STATUS = {
     ['Soon: a Lumaprints account and two sample prints', 'Two 8 × 10s on two papers come to $7.87 plus shipping and any tax. They would show whether the stitches print cleanly and whether the paper feels worth $49. Wait until the print files are ready. Nothing gets ordered until you say so.'],
   ],
   done: [
+    ['Accented vowels count as vowels', 'The É in José now starts with a stitch, like the E in Jose. The dots still tell the two names apart.'],
     ['The look is settled', 'Names once along the edges, a few repeats, dots carrying the names, and five styles: Plain, Running stitch, Seeds, Petals and Framed. Dot sizes may still grow a little if photos need it.'],
     ['Any two names read back exactly', 'Capitals, accents, spaces, hyphens and order all survive. It works in any alphabet.'],
     ['Print files are ready to test', 'It makes a full-size picture for the lab in 5 × 7, 8 × 10 and 11 × 14, and a PDF. Before saving, it reads the names back from the finished picture and stops if they don’t match. Nothing has been printed on paper yet.'],
