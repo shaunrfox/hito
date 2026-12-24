@@ -58,13 +58,17 @@ export const readPrint = (ppm, art) => {
   const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
   const inks = [colours.thread, colours.paper, ...(pattern.tint ? [colours.tint] : [])].map(rgb);
   const scale = Number(w) / (art.width + 2 * bleed);
-  const isThread = (cx, cy) => {
+  const near = (cx, cy, ink, others) => {
     const x = Math.floor((bleed + pattern.x + cx * cell) * scale);
     const y = Math.min(Number(h) - 1, Math.floor((bleed + pattern.y + cy * cell) * scale));
     const i = (y * Number(w) + x) * 3;
-    const far = inks.map((ink) => ink.reduce((sum, v, k) => sum + (v - data[i + k]) ** 2, 0));
-    return far[0] === Math.min(...far);
+    const far = (of) => of.reduce((sum, v, k) => sum + (v - data[i + k]) ** 2, 0);
+    return others.every((other) => far(ink) < far(other));
   };
+  const isThread = (cx, cy) => near(cx, cy, inks[0], inks.slice(1));
+  const dots = Array.from({ length: rows }, (_, y) =>
+    Array.from({ length: cols }, (_, x) => near(x + 0.5, y + 0.5, rgb(art.drawn.dotColour), inks.slice(1))),
+  );
   const seen = [];
   for (let y = 0; y <= rows; y++)
     for (let x = 0; x <= cols; x++) {
@@ -72,7 +76,7 @@ export const readPrint = (ppm, art) => {
       if (y < rows && isThread(x, y + 0.5)) seen.push({ x, y, across: false });
     }
   const starts = startsFrom(seen, cols, rows, rule);
-  return starts && unweave(starts.h, starts.v, rule);
+  return starts && unweave(starts.h, starts.v, rule, dots);
 };
 
 const HELP = `node tools/print-file.mjs <first name> <second name> [options]
@@ -138,7 +142,7 @@ const main = async () => {
     layout: o.layout,
     look: { colours: { ...found, ...own }, tint: !o['no-tint'] },
     bleed: o.bleed,
-    names: o['no-caption'] ? false : await letter(first, second, { layout: o.layout, han: o.han }),
+    names: o['no-caption'] ? false : await letter(first, second, { layout: o.layout, rule: o.rule, han: o.han }),
   });
   if (art.problems.length > 0) throw new Error(art.problems.join('\n'));
 

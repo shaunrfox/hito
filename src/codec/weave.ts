@@ -3,7 +3,8 @@
 // Every line of the grid starts on or off, and flips at each step. In the first
 // Hito a vowel or a consonant set each start, so many names drew the same thing.
 // Now each start is one bit of the packed names.
-import { letterStarts, readLetters } from './lettered.ts';
+import { layLetters, readLetters } from './lettered.ts';
+import { fromBits, mix, toBits, unmix } from './mix.ts';
 import { hashNames, packNames, unpackNames } from './names.ts';
 
 /**
@@ -11,7 +12,7 @@ import { hashNames, packNames, unpackNames } from './names.ts';
  * middle. `open`: no symmetry. In both, the two names are mixed together, so
  * every stitch depends on both.
  * `lettered`: the names run along the top and the side, as in the first Hito,
- * and each letter makes its own threads (see lettered.ts).
+ * and each letter starts its own line. Dots carry the rest (see lettered.ts).
  */
 export type Layout = 'lettered' | 'mirror' | 'open';
 export const LAYOUTS: Layout[] = ['lettered', 'mirror', 'open'];
@@ -36,6 +37,8 @@ export type Weave = {
   h: boolean[];
   /** One start per row, top to bottom. */
   v: boolean[];
+  /** `lettered` only: which cells have a dot, by row. */
+  dots?: boolean[][];
 };
 
 /** Size in cells. */
@@ -46,7 +49,6 @@ export const cellsOf = ({ rule, h, v }: Pick<Weave, 'rule' | 'h' | 'v'>) =>
 
 const CHECK_BITS = 20;
 const VARIANT_BITS = 7;
-const ROUNDS = 6;
 
 /** Starts across and down, smallest first. All are even, near 4 wide to 5 tall. */
 export const grid = (step: number) => {
@@ -57,60 +59,6 @@ const MAX_STEP = 200;
 
 export const capacity = (layout: Layout, cols: number, rows: number) =>
   (layout === 'mirror' ? cols / 2 : cols) + rows;
-
-// - - - Mixing: every bit of the names touches every stitch - - -
-
-const roundBits = (half: number[], count: number, round: number, length: number, key: number) => {
-  let a = key ^ Math.imul(round + 1, 0x9e3779b1) ^ Math.imul(length, 0x85ebca77);
-  let b = 0xbb67ae85 ^ Math.imul(length + round, 0xc2b2ae3d);
-  for (const bit of half) {
-    a = Math.imul(a ^ (bit + 1), 0x01000193);
-    a ^= a >>> 14;
-    b = Math.imul(b + bit + 0x3c6ef372, 0x27d4eb2f);
-    b ^= b >>> 15;
-  }
-  const out: number[] = [];
-  for (let i = 0; i < count; i++) {
-    a = (a + 0x9e3779b9) | 0;
-    let t = a ^ b;
-    t = Math.imul(t ^ (t >>> 16), 0x85ebca6b);
-    t = Math.imul(t ^ (t >>> 13), 0xc2b2ae35);
-    out.push((t ^ (t >>> 16)) & 1);
-  }
-  return out;
-};
-
-const xor = (a: number[], b: number[]) => a.map((x, i) => x ^ b[i]);
-
-/** A different scramble for each rule, so one can never be misread as the other. */
-const KEYS: Record<Rule, number> = { hito: 0x6a09e667, running: 0x1f83d9ab };
-
-const mix = (bits: number[], rule: Rule) => {
-  const cut = bits.length >> 1;
-  let left = bits.slice(0, cut);
-  let right = bits.slice(cut);
-  for (let r = 0; r < ROUNDS; r++) {
-    if (r % 2 === 0) left = xor(left, roundBits(right, left.length, r, bits.length, KEYS[rule]));
-    else right = xor(right, roundBits(left, right.length, r, bits.length, KEYS[rule]));
-  }
-  return [...left, ...right];
-};
-
-const unmix = (bits: number[], rule: Rule) => {
-  const cut = bits.length >> 1;
-  let left = bits.slice(0, cut);
-  let right = bits.slice(cut);
-  for (let r = ROUNDS - 1; r >= 0; r--) {
-    if (r % 2 === 0) left = xor(left, roundBits(right, left.length, r, bits.length, KEYS[rule]));
-    else right = xor(right, roundBits(left, right.length, r, bits.length, KEYS[rule]));
-  }
-  return [...left, ...right];
-};
-
-const toBits = (x: bigint, length: number) =>
-  Array.from({ length }, (_, i) => Number((x >> BigInt(i)) & 1n));
-const fromBits = (bits: number[]) =>
-  bits.reduceRight((x, bit) => (x << 1n) | BigInt(bit), 0n);
 
 // - - - Bits to thread starts and back - - -
 
@@ -164,7 +112,7 @@ export const weave = (
   layout: Layout = 'mirror',
   rule: Rule = 'running',
 ): Weave => {
-  if (layout === 'lettered') return { rule, layout, ...letterStarts(first, second) };
+  if (layout === 'lettered') return { rule, layout, ...layLetters(first, second, rule) };
   const check = BigInt(hashNames(first, second, CHECK_BITS));
   const packed = packNames(first, second, check);
   const need = packed.toString(2).length + VARIANT_BITS;
@@ -196,10 +144,12 @@ export type Reading = { first: string; second: string; layout: Layout };
 
 const same = (a: boolean[], b: boolean[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Reads the names from the thread starts alone. Null when it is not one of ours. */
-export const unweave = (h: boolean[], v: boolean[], rule: Rule): Reading | null => {
-  const lettered = readLetters(h, v);
-  if (lettered) return { ...lettered, layout: 'lettered' };
+/** Reads the names from the thread starts, and the dots on a lettered print. Null when it is not one of ours. */
+export const unweave = (h: boolean[], v: boolean[], rule: Rule, dots?: boolean[][]): Reading | null => {
+  if (dots?.some((row) => row.includes(true))) {
+    const lettered = readLetters(h, v, dots.map((row) => row.map((on) => (on ? 1 : -1))), rule);
+    return lettered && { ...lettered, layout: 'lettered' };
+  }
   const cols = h.length;
   const rows = v.length;
   const step = (cols - 24) / 4;

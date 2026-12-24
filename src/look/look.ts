@@ -9,6 +9,8 @@ export type Colourway = {
   thread: string;
   /** The tinted cloth. */
   tint: string;
+  /** The dots on a lettered print, on bare cloth. On tinted cloth they take the thread colour. */
+  dot: string;
   /** The bare cloth and the margin. */
   paper: string;
   /** Lettering. */
@@ -23,10 +25,10 @@ export type Colourway = {
  * Paper is plain white on purpose: it prints no ink, so the stock shows.
  */
 export const COLOURWAYS: Colourway[] = [
-  { key: 'blue', name: 'Hito blue', thread: '#4a7c94', tint: '#c3dde9', paper: '#ffffff', ink: '#59717d' },
-  { key: 'rose', name: 'Rose clay', thread: '#a9655a', tint: '#f0d5cc', paper: '#ffffff', ink: '#7a5a53' },
-  { key: 'sage', name: 'Sage', thread: '#5f7f62', tint: '#d3e1cf', paper: '#ffffff', ink: '#566a57' },
-  { key: 'wheat', name: 'Wheat', thread: '#94702f', tint: '#f0dfb8', paper: '#ffffff', ink: '#6f6047' },
+  { key: 'blue', name: 'Hito blue', thread: '#4a7c94', tint: '#c3dde9', dot: '#a4cbdc', paper: '#ffffff', ink: '#59717d' },
+  { key: 'rose', name: 'Rose clay', thread: '#a9655a', tint: '#f0d5cc', dot: '#deb0a4', paper: '#ffffff', ink: '#7a5a53' },
+  { key: 'sage', name: 'Sage', thread: '#5f7f62', tint: '#d3e1cf', dot: '#abc4a8', paper: '#ffffff', ink: '#566a57' },
+  { key: 'wheat', name: 'Wheat', thread: '#94702f', tint: '#f0dfb8', dot: '#d9bd7c', paper: '#ffffff', ink: '#6f6047' },
 ];
 
 /**
@@ -73,8 +75,12 @@ export type Drawing = {
   thread: string;
   threadWidth: number;
   cap: 'round' | 'butt';
+  /** The middles of the dots. */
+  dots: { x: number; y: number }[];
+  dotRadius: number;
 };
 
+const DOT = 0.13;
 /** Half a cell of cloth past the last thread. */
 const SELVEDGE = 0.5;
 /** How much of each tint corner is cut off, in cells. */
@@ -191,69 +197,7 @@ export const drawing = (weave: Weave, look: Look = LOOK): Drawing => {
     thread,
     threadWidth: look.thread,
     cap: look.cap,
-  };
-};
-
-// - - - The names beside a lettered pattern - - -
-
-/** Sizes in cells. One letter owns six threads, so its pitch is six cells. */
-export type LetterLook = {
-  /** Font size. */
-  em: number;
-  /** Clear paper between the pattern and the nearest edge of a letter. */
-  gap: number;
-  /** Capitals only, as Hito has always drawn them. */
-  capitals: boolean;
-  weight: number;
-};
-export const LETTERS: LetterLook = { em: 3, gap: 2, capitals: true, weight: 600 };
-export const LETTER_FONT = "'Source Code Pro Variable', 'Source Code Pro', Monaco, monospace";
-
-/** Shares of the font size in Source Code Pro: capital height, and a letter's own width. */
-const CAPITAL = 0.66;
-const LETTER_WIDTH = 0.52;
-
-/** One letter to draw. `x` is its middle and `y` its baseline, in the drawing's cells. */
-export type PlacedLetter = { text: string; x: number; y: number; axis: 'across' | 'down' };
-
-export type Lettering = {
-  letters: PlacedLetter[];
-  em: number;
-  weight: number;
-  /** Clear space the letters take above and to the left of the drawing, in cells. */
-  room: number;
-};
-
-/** A capital, unless that would change how many letters there are (as ß does). */
-const capital = (text: string) => {
-  const up = text.toLocaleUpperCase('en');
-  return Array.from(up).length === Array.from(text).length ? up : text;
-};
-
-type Marks = { across: { text: string; at: number }[]; down: { text: string; at: number }[] };
-
-/**
- * Places the marks from `letterMarks(first, second)`: the first name along the
- * top, the second down the left side, every letter centred on its own threads.
- */
-export const lettering = (weave: Weave, marks: Marks, look: Look = LOOK, type: LetterLook = LETTERS): Lettering => {
-  const edge = drawing(weave, { ...look, tint: false });
-  // In `hito` a start is a strip of cells, so its middle is half a cell further on.
-  const shift = weave.rule === 'hito' ? 0.5 : 0;
-  const text = (t: string) => (type.capitals ? capital(t) : t);
-  const half = (LETTER_WIDTH / 2) * type.em;
-  return {
-    letters: [
-      ...marks.across.map((m) => ({ text: text(m.text), x: m.at + shift, y: edge.y - type.gap, axis: 'across' as const })),
-      ...marks.down.map((m) => ({
-        text: text(m.text),
-        x: edge.x - type.gap - half,
-        y: m.at + shift + (CAPITAL / 2) * type.em,
-        axis: 'down' as const,
-      })),
-    ],
-    em: type.em,
-    weight: type.weight,
-    room: type.gap + CAPITAL * type.em,
+    dots: (weave.dots ?? []).flatMap((row, y) => row.flatMap((on, x) => (on ? [{ x: x + 0.5, y: y + 0.5 }] : []))),
+    dotRadius: DOT,
   };
 };

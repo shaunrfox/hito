@@ -54,6 +54,7 @@ export const toPdf = (art: Art): Uint8Array => {
     // The cloth ends at a clean cut, so nothing is drawn past its box.
     `q ${box} re W n`,
     ...(drawn.tint.length > 0 ? [`${rgb(art.colours.tint)} rg`, path(drawn.tint), 'f'] : []),
+    ...(drawn.dots.length > 0 ? [`${rgb(drawn.dotColour)} rg`, path(drawn.dots), 'f'] : []),
     `${rgb(art.colours.thread)} RG ${num(drawn.stitchWidth * PT)} w ${drawn.cap === 'round' ? '1' : '0'} J`,
     path(drawn.stitches),
     'S Q',

@@ -45,6 +45,8 @@ export type Shapes = {
   stitches: Step[];
   stitchWidth: number;
   cap: 'round' | 'butt';
+  dots: Step[];
+  dotColour: string;
   names: Step[];
   /** Letters in the paler ink. */
   pale: Step[];
@@ -91,7 +93,7 @@ export type Art = {
 // - - - Room on the paper - - -
 
 /** Shares of the paper's short side. */
-const MARGIN = { caption: 0.12, lettered: 0.115 };
+const MARGIN = { caption: 0.12, lettered: 0.13 };
 const NAME = 0.026;
 /** In letter sizes: pattern to the first line of the caption, and line to line. */
 const GAP = 2.6;
@@ -99,10 +101,12 @@ const LEADING = 1.7;
 /** Height of a capital letter, in letter sizes. */
 const CAPS = 0.66;
 /** In cells, for letters on the edges: how tall a capital is, and pattern to letters. */
-const EDGE_CAPS = 0.8;
+const EDGE_CAPS = 0.68;
 const EDGE_GAP = 1;
+/** Largest cell on a lettered print, as a share of the short side, so short names stay calm. */
+const EDGE_CELL = 0.065;
 /** In cells: least space between two letters, when a script is taller or wider than capitals. */
-const EDGE_SPACE = 0.16;
+const EDGE_SPACE = 0.2;
 
 const place = (cells: { width: number; height: number }, size: LabSize, layout: Layout) => {
   const kind = layout === 'lettered' ? 'lettered' : 'caption';
@@ -115,7 +119,11 @@ const place = (cells: { width: number; height: number }, size: LabSize, layout: 
       const em = short * NAME;
       // Room for two lines is kept free under every caption print, so all prints match.
       const below = kind === 'caption' ? em * (GAP + LEADING + CAPS) : 0;
-      const cell = Math.min((width - 2 * margin) / cells.width, (height - 2 * margin - below) / cells.height);
+      const cell = Math.min(
+        (width - 2 * margin) / cells.width,
+        (height - 2 * margin - below) / cells.height,
+        kind === 'lettered' ? short * EDGE_CELL : Number.POSITIVE_INFINITY,
+      );
       return { orientation, width, height, em, cell };
     })
     .reduce((best, next) => (next.cell > best.cell + 1e-9 ? next : best));
@@ -213,7 +221,7 @@ export const makeArt = (options: ArtOptions): Art => {
   const { rule = 'running', layout = 'mirror', size = '8x10', names } = options;
   const look = lookOf(rule, options.look);
   const { colours } = look;
-  for (const part of ['thread', 'tint', 'paper', 'ink'] as const)
+  for (const part of ['thread', 'tint', 'dot', 'paper', 'ink'] as const)
     if (!/^#[0-9a-f]{6}$/i.test(colours[part]))
       throw new Error(`The ${part} colour must look like #6fa9c4, not ${colours[part]}.`);
   if (names && (layout === 'lettered') !== (names.edges !== null))
@@ -285,6 +293,10 @@ export const makeArt = (options: ArtOptions): Art => {
       box,
       tint: onPaper(parsePath(cloth.tint), pattern.x, pattern.y, cell),
       stitches: onPaper(parsePath(cloth.thread), pattern.x, pattern.y, cell),
+      dots: cloth.dots.flatMap(({ x, y }) =>
+        onPaper(circle(x, y, cloth.dotRadius), pattern.x, pattern.y, cell),
+      ),
+      dotColour: cloth.tint === '' ? colours.dot : colours.thread,
       stitchWidth: cloth.threadWidth * cell,
       cap: cloth.cap,
       names: letters(false),
@@ -293,6 +305,19 @@ export const makeArt = (options: ArtOptions): Art => {
     },
   };
   return { ...art, svg: toSvg(art) };
+};
+
+/** A circle as four curves. */
+const circle = (x: number, y: number, r: number): Step[] => {
+  const k = r * 0.5523;
+  return [
+    ['M', x + r, y],
+    ['C', x + r, y + k, x + k, y + r, x, y + r],
+    ['C', x - k, y + r, x - r, y + k, x - r, y],
+    ['C', x - r, y - k, x - k, y - r, x, y - r],
+    ['C', x + k, y - r, x + r, y - k, x + r, y],
+    ['Z'],
+  ];
 };
 
 /** Reads the path text of look.ts: M, L, h, v and Z. */
@@ -324,6 +349,7 @@ const toSvg = ({ width, height, bleed, colours, drawn }: Omit<Art, 'svg'>) => {
     // so many prints can share a page.
     `<svg x="${bx}" y="${by}" width="${bw}" height="${bh}" viewBox="${bx} ${by} ${bw} ${bh}">`,
     drawn.tint.length > 0 ? `<path class="cloth" fill="${colours.tint}" d="${d(drawn.tint)}"/>` : '',
+    drawn.dots.length > 0 ? `<path class="dots" fill="${drawn.dotColour}" d="${d(drawn.dots)}"/>` : '',
     `<path class="stitches" fill="none" stroke="${colours.thread}" stroke-width="${short(drawn.stitchWidth)}" stroke-linecap="${drawn.cap}" d="${d(drawn.stitches)}"/>`,
     '</svg>',
     drawn.names.length > 0 ? `<path class="names" fill="${drawn.inks.names}" d="${d(drawn.names)}"/>` : '',

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { readLetters } from '../src/codec/lettered.ts';
 import { packNames, tidyName, unpackNames } from '../src/codec/names.ts';
 import { cellsOf, LAYOUTS, RULES, startsFrom, stitches, unweave, weave } from '../src/codec/weave.ts';
+import { buildCells } from '../src/pattern.ts';
 
 /** Draws the pattern, throws everything away but the stitches, and reads them. */
 const readBack = (a, b, layout, rule) => {
   const w = weave(a, b, layout, rule);
   const { cols, rows } = cellsOf(w);
   const starts = startsFrom(stitches(w), cols, rows, rule);
-  return { read: unweave(starts.h, starts.v, rule), key: [...w.h, 2, ...w.v].map(Number).join('') };
+  return { read: unweave(starts.h, starts.v, rule, w.dots), key: [...w.h, 2, ...w.v, 2, ...(w.dots ?? []).flat()].map(Number).join('') };
 };
 
 const PAIRS = [
@@ -59,4 +61,24 @@ test('a damaged pattern is refused, not misread', () => {
 
 test('the text field tidies spelling, not names', () => {
   assert.equal(tidyName('  Zoe\u0308   Ann '), 'Zoë Ann');
+});
+
+test('lettered: the corner is the first Hito, and names repeat a few times', () => {
+  for (const [a, b] of [['Sam', 'Tim'], ['Olivia', 'Noah'], ['Christopher', 'Alexandra']]) {
+    const w = weave(a, b, 'lettered', 'hito');
+    const old = buildCells(a, b);
+    const drawn = new Set(stitches(w).map((s) => [s.x, s.y, s.across].join()));
+    for (const { row, col, top, left } of old) {
+      assert.equal(drawn.has([col, row, true].join()), top);
+      assert.equal(drawn.has([col, row, false].join()), left);
+    }
+    assert.ok(w.h.length <= 3 * a.length && w.v.length <= 3 * b.length, `${a} & ${b}`);
+  }
+});
+
+test('lettered: one wrong dot in fifty still reads', () => {
+  const w = weave('Olivia', 'Noah', 'lettered', 'hito');
+  const seen = w.dots.map((row, y) => row.map((on, x) => ((y * row.length + x) % 50 === 7 ? !on : on) ? 1 : -1));
+  assert.equal(readLetters(w.h, w.v, seen, 'hito'), null);
+  assert.deepEqual(readLetters(w.h, w.v, seen, 'hito', 0.05), { first: 'Olivia', second: 'Noah' });
 });

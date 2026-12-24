@@ -11,12 +11,12 @@ import { LAB_SIZES, labSizes, turned } from '../src/print/sizes.ts';
 import { letter, rasterize, readPrint } from '../tools/print-file.mjs';
 
 const make = async (first, second, options = {}) =>
-  makeArt({ first, second, ...options, names: await letter(first, second, { layout: options.layout ?? 'mirror' }) });
+  makeArt({ first, second, ...options, names: await letter(first, second, { layout: options.layout ?? 'mirror', rule: options.rule }) });
 const text = (bytes) => Buffer.from(bytes).toString('latin1');
 const box = (pdf, name) => new RegExp(`/${name} \\[([^\\]]+)\\]`).exec(pdf)[1].split(' ').map(Number);
 
 /** Names from line ends in inches. Selvedge stubs past the last thread are skipped. */
-const readLines = (lines, { pattern: { x, y, cell, cols, rows, rule } }) => {
+const readLines = (lines, middles, { pattern: { x, y, cell, cols, rows, rule } }) => {
   const seen = [];
   for (const [x0, y0, x1, y1] of lines) {
     const mx = ((x0 + x1) / 2 - x) / cell;
@@ -25,13 +25,23 @@ const readLines = (lines, { pattern: { x, y, cell, cols, rows, rule } }) => {
     const across = Math.abs(x1 - x0) > Math.abs(y1 - y0);
     seen.push({ x: Math.round(across ? mx - 0.5 : mx), y: Math.round(across ? my : my - 0.5), across });
   }
+  const dots = Array.from({ length: rows }, () => Array.from({ length: cols }, () => false));
+  for (const [mx, my] of middles) dots[Math.floor((my - y) / cell)][Math.floor((mx - x) / cell)] = true;
   const starts = startsFrom(seen, cols, rows, rule);
-  return starts && unweave(starts.h, starts.v, rule);
+  return starts && unweave(starts.h, starts.v, rule, dots);
 };
 const pdfLines = (pdf, { bleed }) =>
   Array.from(pdf.matchAll(/([\d.-]+) ([\d.-]+) m\n([\d.-]+) ([\d.-]+) l(?=\n(?:S|[\d.-]+ [\d.-]+ m))/g), (m) =>
     m.slice(1).map((n) => Number(n) / 72),
   );
+/** Dot middles in inches. A dot starts at its right end and the first curve ends at its foot. */
+const svgDots = (svg) =>
+  Array.from((/class="dots"[^>]* d="([^"]+)"/.exec(svg)?.[1] ?? '').matchAll(/M(\S+) ([^C]+)C\S+ \S+ \S+ \S+ ([^ ]+)/g), (m) => [Number(m[3]), Number(m[2])]);
+const pdfDots = (pdf, { bleed, drawn }) => {
+  const count = drawn.dots.filter(([type]) => type === 'M').length;
+  const found = pdf.matchAll(/([\d.-]+) ([\d.-]+) m\n[\d.-]+ [\d.-]+ [\d.-]+ [\d.-]+ ([\d.-]+) [\d.-]+ c/g);
+  return Array.from(found, (m) => [Number(m[3]) / 72, Number(m[2]) / 72]).slice(0, count);
+};
 const svgLines = (svg) =>
   Array.from(/class="stitches"[^>]* d="([^"]+)"/.exec(svg)[1].matchAll(/M(\S+) ([^L]+)L(\S+) ([^M]+)/g), (m) =>
     m.slice(1).map(Number),
@@ -67,8 +77,8 @@ test('the stitches in the SVG and the PDF read back to the names', async () => {
       for (const [a, b] of [['Olivia', 'Noah'], ['محمد', 'Zoë'], ['', '']]) {
         const art = await make(a, b, { rule, layout, bleed: true });
         const want = { first: a, second: b, layout };
-        assert.deepEqual(readLines(svgLines(art.svg), art), want, `svg ${rule} ${layout} ${a}`);
-        assert.deepEqual(readLines(pdfLines(text(toPdf(art)), art), art), want, `pdf ${rule} ${layout} ${a}`);
+        assert.deepEqual(readLines(svgLines(art.svg), svgDots(art.svg), art), want, `svg ${rule} ${layout} ${a}`);
+        assert.deepEqual(readLines(pdfLines(text(toPdf(art)), art), pdfDots(text(toPdf(art)), art), art), want, `pdf ${rule} ${layout} ${a}`);
       }
 });
 
@@ -140,14 +150,14 @@ test('lettered prints centre each letter on its own line, and turn the paper', a
   for (const rule of RULES) {
     const art = await make('Olivia', 'Noah', { layout: 'lettered', rule });
     const { x, y, cell, box: cloth } = art.pattern;
-    const { across, down } = letterMarks('Olivia', 'Noah');
+    const { across, down } = letterMarks('Olivia', 'Noah', rule);
     assert.equal(art.names.length, across.length + down.length);
     // In `hito` a line is a strip, so its middle is half a cell on.
     const shift = rule === 'hito' ? 0.5 : 0;
     [...across, ...down].forEach((mark, i) => {
       const placed = art.names[i];
       assert.equal(placed.text, mark.text);
-      assert.equal(placed.pale, !mark.on || mark.text === '·');
+      assert.equal(placed.pale, !mark.on);
       if (i < across.length) {
         assert.ok(Math.abs(placed.x + (placed.width * placed.em) / 2 - (x + (mark.at + shift) * cell)) < 1e-9);
         assert.ok(placed.y <= cloth.y - cell + 1e-9);

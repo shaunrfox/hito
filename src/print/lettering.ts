@@ -8,7 +8,7 @@
 import type { Font } from 'harfbuzzjs';
 
 import { letterMarks, type Mark } from '../codec/lettered.ts';
-import type { Layout } from '../codec/weave.ts';
+import type { Layout, Rule } from '../codec/weave.ts';
 
 /**
  * Reads a file of the @fontsource-variable packages, such as
@@ -167,7 +167,7 @@ export const makeLetterer = (read: ReadFont) => {
   return async (
     first: string,
     second: string,
-    options: { layout: Layout; han?: HanStyle },
+    options: { layout: Layout; rule?: Rule; han?: HanStyle },
   ): Promise<Lettering> => {
     const [hb, bidiFactory] = await engine;
     const bidi = bidiFactory.default();
@@ -265,7 +265,7 @@ export const makeLetterer = (read: ReadFont) => {
     };
 
     if (options.layout === 'lettered') {
-      const marks = letterMarks(first, second);
+      const marks = letterMarks(first, second, options.rule ?? 'running');
       const seen = new Map<string, Line>();
       const set = async (side: Mark[]) => {
         const out: EdgeLetter[] = [];
