@@ -101,116 +101,103 @@ const LetterLines = ({ order }: { order: Order }) => {
   );
 };
 
-/** Seconds for the first name, the second name, and everything else. */
-const SEW = [2.6, 2.6, 0.9];
+/** Seconds between strips, and how long one takes to turn over, rest and turn back. */
+const STRIP = { every: 1.6, turn: 2.8, rest: 4 };
+const ease = (n: number) => {
+  const t = Math.min(1, Math.max(0, n));
+  return t * t * (3 - 2 * t);
+};
 
-/** The print's pattern being sewn: each letter runs its own lines, then the dots drop in. */
-const Sewing = ({ order }: { order: Order }) => {
-  const box = useRef<SVGSVGElement>(null);
-  const [round, setRound] = useState(0);
-  const { first, second, style } = order;
-  const plan = useMemo(() => {
-    const names = [tidyName(first), tidyName(second)] as const;
-    const woven = weave(...names, 'lettered', 'hito');
-    const look = lookFor('hito', style);
-    const cut = look.gap / 2 + (look.gap > 0 ? look.thread / 2 : 0);
-    const { across, down } = letterMarks(...names, 'hito');
-    const all = stitches(woven);
-    const side = (marks: typeof across, isAcross: boolean) =>
-      marks.toSorted((a, b) => a.at - b.at).map((mark) => ({
-        text: mark.text,
-        at: mark.at,
-        // Nearest the letter first. Its repeats run at the same time.
-        stitches: all
-          .filter((s) => s.across === isAcross && mark.lines.includes(isAcross ? s.x : s.y))
-          .sort((a, b) => (isAcross ? a.y - b.y : a.x - b.x))
-          .map((s) => (isAcross ? `M${String(s.x + cut)} ${String(s.y)}h${String(1 - 2 * cut)}` : `M${String(s.x)} ${String(s.y + cut)}v${String(1 - 2 * cut)}`)),
-      }));
-    return {
-      look,
-      cols: woven.h.length,
-      rows: woven.v.length,
-      layers: drawing(woven, look).layers,
-      sides: [side(across, true), side(down, false)],
-    };
-  }, [first, second, style]);
-
+/**
+ * A quiet strip of filled hitomezashi grown from the two names: vowels and
+ * consonants set the lines, and crossing a stitch changes the tone. Now and then
+ * one row or column turns over and back. That moves the two lines beside it, so
+ * every resting state is still a true pattern.
+ */
+const Cloth = ({ first, second }: { first: string; second: string }) => {
+  const box = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const svg = box.current;
-    if (!svg) return;
-    const paths = plan.sides.map((_, i) => [...svg.querySelectorAll<SVGPathElement>(`[data-side='${String(i)}'] path`)]);
-    const texts = plan.sides.map((_, i) => [...svg.querySelectorAll<SVGTextElement>(`[data-side='${String(i)}'] text`)]);
-    const rest = svg.querySelector<SVGGElement>('.rest');
-    const show = (time: number) => {
-      let from = 0;
-      plan.sides.forEach((marks, side) => {
-        const each = SEW[side] / Math.max(1, marks.length);
-        marks.forEach((mark, i) => {
-          const done = Math.min(1, Math.max(0, (time - from - i * each) / each));
-          paths[side][i]?.setAttribute('d', mark.stitches.slice(0, Math.ceil(done * mark.stitches.length)).join(''));
-          texts[side][i]?.setAttribute('opacity', done > 0 ? '1' : '0.25');
-        });
-        from += SEW[side];
-      });
-      rest?.setAttribute('opacity', String(Math.min(1, Math.max(0, (time - from) / SEW[2]))));
+    const canvas = box.current;
+    const pen = canvas?.getContext('2d');
+    if (!canvas || !pen) return;
+    const { across, down } = letterMarks(tidyName(first), tidyName(second), 'hito');
+    const starts = (marks: typeof across) => (marks.length > 0 ? marks.map((mark) => mark.on) : [false]);
+    const [h, v] = [starts(across), starts(down)];
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let cell = 1;
+    let filled: number[][] = [];
+    let time = 0;
+
+    const paint = () => {
+      const [cols, rows] = [filled[0]?.length ?? 0, filled.length];
+      const turning: { row: boolean; at: number; age: number }[] = [];
+      const life = 2 * STRIP.turn + STRIP.rest + 2;
+      for (let k = Math.max(1, Math.ceil((time - life) / STRIP.every)); k * STRIP.every <= time; k++) {
+        const row = k % 3 === 0;
+        turning.push({ row, at: (k * 7919) % (row ? rows : cols), age: time - k * STRIP.every });
+      }
+      pen.clearRect(0, 0, canvas.width, canvas.height);
+      pen.fillStyle = getComputedStyle(canvas).color;
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < cols; x++) {
+          let tone = filled[y][x];
+          for (const strip of turning) {
+            if ((strip.row ? y : x) !== strip.at) continue;
+            // It runs along the strip, like a thread being pulled.
+            const age = strip.age - (2 * (strip.row ? x : y)) / (strip.row ? cols : rows);
+            const over = ease(age / STRIP.turn) * (1 - ease((age - STRIP.turn - STRIP.rest) / STRIP.turn));
+            tone += over * (1 - 2 * tone);
+          }
+          if (tone < 0.004) continue;
+          pen.globalAlpha = tone;
+          pen.fillRect(x * cell, y * cell, cell, cell);
+        }
     };
-    const total = SEW[0] + SEW[1] + SEW[2];
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      show(total);
-      return;
-    }
-    show(0);
+
+    const fit = () => {
+      const dots = Math.min(2, devicePixelRatio);
+      canvas.width = Math.round(canvas.clientWidth * dots);
+      canvas.height = Math.round(canvas.clientHeight * dots);
+      // Whole pixels, so no hairlines show between cells.
+      cell = Math.max(1, Math.round(canvas.height / 8));
+      const cols = Math.ceil(canvas.width / cell);
+      filled = Array.from({ length: 8 + 1 }, () => Array.from({ length: cols }, () => 0));
+      let top = false;
+      for (let x = 0; x < cols; x++) {
+        if (x > 0 && h[x % h.length]) top = !top;
+        let on = top;
+        for (let y = 0; y < filled.length; y++) {
+          if (y > 0 && v[y % v.length] === (x % 2 === 0)) on = !on;
+          filled[y][x] = on ? 1 : 0;
+        }
+      }
+      paint();
+    };
+    const size = new ResizeObserver(fit);
+    size.observe(canvas);
+
     let frame = 0;
-    const watch = new IntersectionObserver(
-      (seen) => {
-        if (!seen.some((entry) => entry.isIntersecting)) return;
-        watch.disconnect();
-        const start = performance.now() + 300;
-        const tick = (now: number) => {
-          const time = (now - start) / 1000;
-          show(time);
-          if (time < total) frame = requestAnimationFrame(tick);
-        };
-        frame = requestAnimationFrame(tick);
-      },
-      { threshold: 0.4 },
-    );
-    watch.observe(svg);
+    let last = 0;
+    const tick = (now: number) => {
+      time += Math.min(0.1, (now - last) / 1000);
+      last = now;
+      paint();
+      frame = requestAnimationFrame(tick);
+    };
+    const watch = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame);
+      if (!entry.isIntersecting || still) return;
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    });
+    watch.observe(canvas);
     return () => {
+      size.disconnect();
       watch.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [plan, round]);
-
-  const { look, cols, rows, layers, sides } = plan;
-  const lift = look.frame ? 0.62 : 0;
-  const edge = 1.7 + lift;
-  return (
-    <div className="sewing">
-      <svg ref={box} viewBox={[-edge, -edge, cols + 2 * edge, rows + 2 * edge].join(' ')} role="img" aria-label="Your pattern being stitched, one letter at a time">
-        {/* A faint guide under the thread, like chalk on cloth. */}
-        <path className="guide" d={layers.find((l) => l.part === 'stitches')?.path} strokeWidth={look.thread} strokeLinecap={look.cap} />
-        <g className="rest">
-          {layers.filter((l) => l.part !== 'stitches').map((l) => (
-            <path key={l.part} d={l.path} fill={l.stroke === undefined ? l.colour : 'none'} stroke={l.stroke === undefined ? 'none' : l.colour} strokeWidth={l.stroke} />
-          ))}
-        </g>
-        {sides.map((marks, side) => (
-          <g key={side === 0 ? 'across' : 'down'} data-side={side}>
-            {marks.map((mark) => (
-              <text key={`t${String(mark.at)}`} x={side === 0 ? mark.at + 0.5 : -0.95 - lift} y={side === 0 ? -0.65 - lift : mark.at + 0.76} fontSize={0.8} textAnchor="middle">
-                {mark.text}
-              </text>
-            ))}
-            {marks.map((mark) => (
-              <path key={`p${String(mark.at)}`} fill="none" stroke={look.colours.thread} strokeWidth={look.thread} strokeLinecap={look.cap} />
-            ))}
-          </g>
-        ))}
-      </svg>
-      <button type="button" className="again" onClick={() => setRound(round + 1)}>Stitch it again</button>
-    </div>
-  );
+  }, [first, second]);
+  return <canvas ref={box} className="cloth" aria-hidden="true" />;
 };
 
 /** Letters' worth of room a name takes in its box. Chinese, Japanese and Korean letters are wider. */
@@ -344,7 +331,7 @@ const Shop = () => {
         </form>
       </main>
 
-      <Sewing order={order} />
+      <Cloth first={order.first} second={order.second} />
 
       <section>
         <h2>How to read your print</h2>

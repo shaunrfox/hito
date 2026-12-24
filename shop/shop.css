@@ -119,13 +119,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #note { min-height: 3em; font-size: 15px; color: var(--soft); }
 #note.problem { color: var(--warn); font-weight: 600; }
 
-.sewing { display: grid; justify-items: center; gap: 12px; padding: clamp(32px, 4vw, 56px) 20px clamp(24px, 3vw, 40px); border-block: 1px solid var(--hair); }
-.sewing svg { width: 100%; height: clamp(280px, 32vw, 420px); }
-.sewing text { font-family: var(--mono); font-weight: 600; fill: var(--ink); }
-.guide { fill: none; stroke: var(--thread); opacity: 0.13; }
-.again { min-height: 44px; padding: 0 12px; background: none; color: var(--soft); font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
-.again:hover:enabled { background: none; color: var(--ink); }
-@media (prefers-reduced-motion: reduce) { .again { display: none; } }
+/* `color` is the darker of the two tones. */
+.cloth { display: block; width: 100%; height: clamp(120px, 13vw, 200px); background: #f7fafb; color: #e6eff4; }
 
 section { max-width: 1320px; margin: auto; padding: clamp(48px, 7vw, 104px) clamp(20px, 3vw, 44px); }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(32px, 5vw, 80px); margin: clamp(28px, 4vw, 56px) 0 clamp(40px, 6vw, 80px); }
