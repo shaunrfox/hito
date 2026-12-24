@@ -33,7 +33,7 @@ legend{font-weight:600;font-size:15px;padding:0;margin-bottom:4px}
 .read{background:var(--bg);border-radius:4px;padding:14px 16px}
 .read b{font:600 20px 'Source Code Pro',monospace;overflow-wrap:anywhere}
 .paper{background:#fff;color:#16242c;aspect-ratio:4/5;width:min(100%,520px);margin:auto;padding:8% 9% 5%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;box-shadow:0 1px 2px #1b3a4a33,0 18px 40px #1b3a4a40}
-.paper.wide{aspect-ratio:5/4;width:min(100%,760px)}.paper.let{justify-content:center;padding:5%}#why{grid-column:2;min-height:3em;margin:0 auto;width:min(100%,760px);font-weight:600}
+.paper.wide{aspect-ratio:5/4;width:min(100%,760px)}.paper.let{justify-content:center;padding:3%}#why{grid-column:2;min-height:3em;margin:0 auto;width:min(100%,760px);font-weight:600}
 .paper canvas{width:auto;max-width:100%;height:auto;max-height:88%}.paper.let canvas{max-height:100%}
 #cap[hidden]{display:none}
 .paper figcaption{font:600 clamp(13px,1.6vw,16px) 'Source Code Pro',monospace;letter-spacing:.06em;text-align:center;overflow-wrap:anywhere}
@@ -89,15 +89,15 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <script src="status.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,KNOT_MARK,drawing,lookFor}=Hito;
+const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,drawing,lookFor}=Hito;
 const C=lookFor('hito').colours,THREAD=C.thread,TINT=C.tint,INK='#16242c',PALE='#8fa6b1',HOT='#c2410c';
 const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
 const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
-const LEAD={lettered:'Each letter sits over one line of stitches and decides how that line starts. Dark letters start with a stitch, pale ones with a gap.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle.',open:'Both names are mixed into every stitch, with no symmetry.'};
+const LEAD={lettered:'Each letter sits over one line of stitches and decides how that line starts. Dark letters start with a stitch, pale ones with a gap. Past its own line, each letter also sets lines further along, and those tell the names apart.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle.',open:'Both names are mixed into every stitch, with no symmetry.'};
 const look=()=>({...lookFor(val('rule')),tint:!!val('fill')});
 // hot: {side,i} lights one letter's line. 'corner' lights the first pass of both names.
 const draw=(cv,w,marks,hot)=>{
-  const {cols,rows}=cellsOf(w),track=marks?2.6:1,s=Math.max(9,Math.round(1200/(cols+2*track))),m=Math.round(track*s);
+  const {cols,rows}=cellsOf(w),track=marks?2.3:1,s=Math.max(9,Math.round(1200/(cols+2*track))),m=Math.round(track*s);
   cv.width=cols*s+2*m;cv.height=rows*s+2*m;
   const c=cv.getContext('2d',{willReadFrequently:true}),d=drawing(w,look());
   c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.translate(m,m);c.scale(s,s);
@@ -105,17 +105,17 @@ const draw=(cv,w,marks,hot)=>{
   c.lineWidth=d.threadWidth;c.lineCap=d.cap;c.strokeStyle=THREAD;c.stroke(new Path2D(d.thread));
   if(marks){
     const off=w.rule==='hito'?.5:0,run=w.rule==='running';
-    c.textAlign='center';c.textBaseline='middle';c.font='600 1px "Source Code Pro",monospace';
+    c.textAlign='center';c.textBaseline='middle';c.font='600 1.21px "Source Code Pro",monospace';
     const corner=hot==='corner',one=hot&&!corner?marks[hot.side][hot.i]:null;
     for(const side of['across','down'])marks[side].forEach((k,i)=>{
-      c.fillStyle=(one&&hot.side===side&&hot.i===i)||(corner&&k.pass===0&&i<now.first[side])?HOT:k.text===KNOT_MARK||!k.on?PALE:INK;
-      side==='across'?c.fillText(k.text,k.at+off,-1.25):c.fillText(k.text,-1.3,k.at+off);
+      c.fillStyle=(one&&hot.side===side&&hot.i===i)||corner?HOT:k.on?INK:PALE;
+      side==='across'?c.fillText(k.text,k.at+off,-1.35):c.fillText(k.text,-1.4,k.at+off);
     });
     if(hot){
       c.strokeStyle=HOT;c.lineWidth=d.threadWidth*1.25;c.beginPath();
       for(const t of stitches(w)){
         const n=t.across===run?t.y:t.x,side=t.across===run?'down':'across';
-        const mine=corner?t.x+(t.across?.5:0)<=now.first.w&&t.y+(t.across?0:.5)<=now.first.h:side===hot.side&&n>=one.from&&n<=one.to;
+        const mine=corner?t.x+(t.across?.5:0)<=now.first.w&&t.y+(t.across?0:.5)<=now.first.h:side===hot.side&&one.lines.includes(n);
         if(mine){c.moveTo(t.x+(t.across?.18:0),t.y+(t.across?0:.18));c.lineTo(t.x+(t.across?.82:0),t.y+(t.across?0:.82))}
       }
       c.stroke();
@@ -138,12 +138,10 @@ const REST='Point at a letter, or tap one, to see its line.';
 const say=hot=>{
   if(!now.marks)return'';
   if(!hot)return REST;
-  if(hot==='corner')return'This corner is today’s Hito: vowels start with a stitch, consonants with a gap. The later passes are what tell the names apart.';
+  if(hot==='corner')return'This corner is today’s Hito: vowels start with a stitch, consonants with a gap. The rest of the pattern tells the names apart.';
   const k=now.marks[hot.side][hot.i],does=k.on?'starts with a stitch':'starts with a gap';
-  if(k.text===KNOT_MARK)return`This dot’s line ${does}. The dots say which alphabet the name uses.`;
-  if(k.pass===0&&/^[A-Z]$/.test(k.text))return`${k.text} is a ${'AEIOU'.includes(k.text)?'vowel':'consonant'}, so its line ${does}.`;
-  if(k.pass===k.passes-1)return`Last pass: a check that the names were read right. Here ${k.text}’s line ${does}.`;
-  return`Pass ${k.pass+1} of ${k.passes} asks another yes-or-no question. For ${k.text} it’s ${k.on?'yes':'no'}, so its line ${does}.`;
+  const name=k.text.trim()||'The space',more=k.lines.length-1,plain=/^[A-Z]$/.test(k.text)&&now.first.w;
+  return (plain?`${k.text} is a ${'AEIOU'.includes(k.text)?'vowel':'consonant'}, so the line at ${k.text} ${does}. `:`The line at ${name} ${does}. `)+`It also sets the ${more} other lit lines.`;
 };
 const paint=hot=>{$('why').textContent=say(hot);return draw($('print'),now.w,now.marks,hot)};
 const show=()=>{
@@ -153,9 +151,9 @@ const show=()=>{
   const layout=val('layout'),w=weave(a,b,layout,rule);let marks=null;
   if(layout==='lettered'){
     marks=letterMarks(a,b);
-    // The first pass on each side, as long as it reads from the top left corner.
-    const n=k=>k.findIndex(q=>q.text===KNOT_MARK),x=n(marks.across),y=n(marks.down);
-    now={w,marks,first:{across:x,down:y,w:marks.across[0].pass===0&&rule==='hito'?x:0,h:y}};
+    // The corner that is today's Hito. Right-to-left names start elsewhere.
+    const plain=t=>/^[A-Za-z '-]*$/.test(t);
+    now={w,marks,first:{w:rule==='hito'&&plain(a)&&plain(b)?[...a].length:0,h:[...b].length}};
   }else now={w,marks};
   $('lead').textContent=LEAD[layout];$('cap').hidden=!!marks;
   const paper=$('print').parentElement,wide=w.h.length>w.v.length;paper.classList.toggle('wide',wide);paper.classList.toggle('let',!!marks);

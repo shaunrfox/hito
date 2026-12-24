@@ -91,7 +91,7 @@ export type Art = {
 // - - - Room on the paper - - -
 
 /** Shares of the paper's short side. */
-const MARGIN = { caption: 0.12, lettered: 0.13 };
+const MARGIN = { caption: 0.12, lettered: 0.115 };
 const NAME = 0.026;
 /** In letter sizes: pattern to the first line of the caption, and line to line. */
 const GAP = 2.6;
@@ -99,10 +99,10 @@ const LEADING = 1.7;
 /** Height of a capital letter, in letter sizes. */
 const CAPS = 0.66;
 /** In cells, for letters on the edges: how tall a capital is, and pattern to letters. */
-const EDGE_CAPS = 0.68;
+const EDGE_CAPS = 0.8;
 const EDGE_GAP = 1;
 /** In cells: least space between two letters, when a script is taller or wider than capitals. */
-const EDGE_SPACE = 0.2;
+const EDGE_SPACE = 0.16;
 
 const place = (cells: { width: number; height: number }, size: LabSize, layout: Layout) => {
   const kind = layout === 'lettered' ? 'lettered' : 'caption';

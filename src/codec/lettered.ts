@@ -8,7 +8,7 @@
 // exactly the first Hito's pattern for those names. The later passes tell the
 // letters apart. The last pass is a check.
 //
-// The dot between passes has a line too. Those lines say which alphabet it is.
+// After each pass comes one spare line. Those lines say which alphabet it is.
 import { hashNames } from './names.ts';
 
 const MAX_REPEAT = 12;
@@ -259,15 +259,17 @@ export const readLetters = (h: boolean[], v: boolean[]) => {
 
 // - - - The letters beside the pattern - - -
 
-export const KNOT_MARK = '·';
-
 /**
- * A letter beside the pattern. It sits over line `at`, counted from 0. An
- * accent typed as its own character shares its letter's place, so `at` can fall
- * between two lines and `from` to `to` are the lines it covers. `on` is the
- * start of the first of those lines. `pass` counts from 0.
+ * A letter beside the pattern. Each name shows once, over the lines of its first
+ * pass, where the letters follow the first Hito's rule. The later passes and
+ * the dots have lines but no lettering.
+ *
+ * It sits over line `at`, counted from 0. An accent typed as its own character
+ * shares its letter's place, so `at` can fall between two lines, and `from` to
+ * `to` are the lines it covers. `on` is the start of the first of those lines.
+ * `lines` is every line the letter sets, over all the passes, nearest first.
  */
-export type Mark = { text: string; at: number; from: number; to: number; on: boolean; pass: number; passes: number };
+export type Mark = { text: string; at: number; from: number; to: number; on: boolean; lines: number[] };
 
 /** Hito shows capitals. Letters whose capital is more than one character stay as typed. */
 const shown = (text: string) => {
@@ -288,17 +290,15 @@ export const letterMarks = (first: string, second: string): { across: Mark[]; do
         before.to = i;
       } else groups.push({ text: letter, from: i, to: i });
     });
-    const dot = letters.length;
-    const marks: Mark[] = [];
-    const total = times * size;
-    for (let run = 0; run < times * passes; run++) {
-      const start = run * (dot + 1);
-      for (const g of [...groups, { text: KNOT_MARK, from: dot, to: dot }]) {
-        const from = reverse ? total - 1 - start - g.to : start + g.from;
-        const to = reverse ? total - 1 - start - g.from : start + g.to;
-        marks.push({ text: shown(g.text), at: (from + to) / 2, from, to, on: line[reverse ? to : from], pass: run % passes, passes });
-      }
-    }
+    // A right-to-left name starts from the far end.
+    const place = (index: number) => (reverse ? times * size - 1 - index : index);
+    const marks = groups.map((g): Mark => {
+      const ends = [place(g.from), place(g.to)].sort((x, y) => x - y);
+      const lines: number[] = [];
+      for (let run = 0; run < times * passes; run++)
+        for (let i = g.from; i <= g.to; i++) lines.push(place(run * (letters.length + 1) + i));
+      return { text: shown(g.text), at: (ends[0] + ends[1]) / 2, from: ends[0], to: ends[1], on: line[place(g.from)], lines };
+    });
     return reverse ? marks.toReversed() : marks;
   };
   return { across: marksFor(a, timesA, starts.h, flip), down: marksFor(b, timesB, starts.v, false) };

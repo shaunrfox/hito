@@ -7,7 +7,7 @@
 // is reported in `missing`. It never prints as an empty box.
 import type { Font } from 'harfbuzzjs';
 
-import { KNOT_MARK, letterMarks, type Mark } from '../codec/lettered.ts';
+import { letterMarks, type Mark } from '../codec/lettered.ts';
 import type { Layout } from '../codec/weave.ts';
 
 /**
@@ -273,7 +273,7 @@ export const makeLetterer = (read: ReadFont) => {
           // Names repeat along the edge, so each letter is set once.
           const line = seen.get(text) ?? (await setLine([{ text, name: true }]));
           seen.set(text, line);
-          out.push({ ...line, at, dark: on && text !== KNOT_MARK });
+          out.push({ ...line, at, dark: on });
         }
         return out;
       };
