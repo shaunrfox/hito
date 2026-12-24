@@ -1,159 +1,255 @@
-// The lettered layout: the first name runs across the top, the second runs down
-// the side, and each letter makes its own six threads. This is Hito's first
-// idea, where you see the letters combine into the pattern, made reversible.
+// The lettered layout: names along the edges, one letter to one line of
+// stitches, as in the first Hito.
 //
-// The same letter always makes the same six threads. After each name comes a
-// ten-thread knot. It says which alphabet the name uses and carries a checksum.
-// A short name repeats, knot and all, until the piece is no longer a thin strip.
+// One line can only start on or off, so one letter over one line cannot say
+// which letter it is. The name therefore runs along the edge several times, and
+// each pass asks a new yes-or-no question about every letter. The first pass
+// asks Hito's own question: is it a vowel? So the first corner of a print is
+// exactly the first Hito's pattern for those names. The later passes tell the
+// letters apart. The last pass is a check.
+//
+// The dot between passes has a line too. Those lines say which alphabet it is.
 import { hashNames } from './names.ts';
 
-export const LETTER = 6;
-export const KNOT = 10;
 const MAX_REPEAT = 12;
+const MODE_BITS = 4;
 
-// Frozen once a print has sold: these tables are how old prints are read back.
-// Most common letters first, because the calmest thread groups are handed out
-// in order. Up to 57 letters each.
+// - - - Alphabets. Frozen once a print has sold: old prints are read with them. - - -
+
 const SHARED = " -'’.";
-const ALPHABETS = [
-  `aeinrlostmhdcyukvbgjzfpwxqAMJSLCEDRKBTNGHVIPFOWZYXUQ${SHARED}`,
-  `аинерлотсвмкдяйюгуьзыпбхчшіжфцєїщёэъґАМСВЕНДИОТКЛЮПЯГ${SHARED.slice(0, 4)}`,
-  `αινρςοστελκημδγπυθχφβζωξψίάόέήώύϊΑΜΕΚΓΠΣΝΔΘΧΛΙΒΡΤΦΖ${SHARED}`,
-  `اینرمدهبلسویتشفحعجكقطزخصغذضظءأإآةىئؤثکگپچژێۆڕ\u200cەھڵۇ${SHARED}`,
-  `ירהלאןמנתבשםדעחגקסטזפוכצךףץ${SHARED}`,
-  `ािनरेमसवतीलशकपयद्जहुंणषबगभूआअोधचइऋईॉखृझटौैउठडघथछफञएढऐ${SHARED.slice(0, 2)}`,
-  `านรมศวิัพชกยณธลสุดทภตปีบเขจญฐ์ไอคงหฉูแ่ฤ้ะโำผฟซึฒฬใฝ${SHARED.slice(0, 2)}`,
-  `いんかうしきりたなみさおゆこまあのとはるよえちくすれけめひやだじせてわもそふほらつがげごぎずぶびゃゅょ${SHARED.slice(0, 1)}`,
-].map((text) => Array.from(text));
-/** Arabic and Hebrew: across the top, the name runs from the right. */
-const RIGHT_TO_LEFT = new Set([3, 4]);
+type Mode = {
+  bits: number;
+  /** Letters that start with a stitch in the first pass, then those that do not. */
+  on: string[];
+  off: string[];
+  /** Small letters and their capitals. Capitals are expected at the start of a word. */
+  capitals: Map<string, string>;
+  rightToLeft: boolean;
+  /** Any letter by its Unicode number, from this many bits. */
+  raw: boolean;
+};
 
-const PAGE = 57; // 57, 58, 59: accented Latin, in two groups
-const LONG = 60; // 60, 61, 62: any letter at all, in three to five groups
+const pairUp = (small: string, big: string) => {
+  const b = Array.from(big);
+  return new Map(Array.from(small).map((c, i) => [c, b[i]]));
+};
+const mode = (
+  bits: number,
+  letters: string,
+  vowels = '',
+  capitals = new Map<string, string>(),
+  rightToLeft = false,
+): Mode => {
+  const isVowel = new Set([...Array.from(vowels), ' ']);
+  const all = Array.from(new Set(Array.from(SHARED + letters)));
+  const on = all.filter((c) => isVowel.has(c));
+  const off = all.filter((c) => !isVowel.has(c));
+  const room = 2 ** (bits - 1);
+  // When one side is full, its rarest letters (written last) go to the other.
+  // Scripts without marked vowels simply fill both sides this way.
+  while (off.length > room && on.length < room) on.push(off.pop() as string);
+  while (on.length > room && off.length < room) off.push(on.pop() as string);
+  if (on.length > room || off.length > room) throw new Error(`Alphabet too big: ${letters.slice(0, 9)}`);
+  return { bits, on, off, capitals, rightToLeft, raw: false };
+};
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => String.fromCodePoint(from + i)).join('');
 
-/** The 64 thread groups, calmest first: long runs of equal starts go last. */
-const GROUPS = Array.from({ length: 64 }, (_, value) => {
-  const bits = Array.from({ length: LETTER }, (_, i) => (value >> i) & 1);
-  let cost = 0;
-  let run = 1;
-  for (let i = 1; i < LETTER; i++) {
-    run = bits[i] === bits[i - 1] ? run + 1 : 1;
-    if (run > 2) cost += run;
+const AZ = 'abcdefghijklmnopqrstuvwxyz';
+// Written out, not worked out by the browser, so it can never change.
+const BIG_OF = pairUp(
+  'àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿāăąćĉċčďđēĕėęěĝğġģĥħĩīĭįĵķĺļľłńņňŋōŏőœŕŗřśŝşšţťŧũūŭůűųŵŷźżžșț',
+  'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŸĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮĴĶĹĻĽŁŃŅŇŊŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŹŻŽȘȚ',
+);
+// Rarest last. The two lists match letter for letter.
+const ACCENTS = 'áéíóúñçüöäåøæèêëàâîïôõãùûìòðþýćčđěłńňřśšşșțťůźżžăąęėěğįıőűāēģīķļņūœďľĺŕţġħċŏĩũĕĭŭŋĉĝĥĵŝŧŵŷŗōÿ'
+  .replace(/(.)(?=.*\1)/gu, '')
+  .replace('ı', '');
+const ACCENTS_BIG = Array.from(ACCENTS, (c) => BIG_OF.get(c) as string).join('');
+const ACCENT_VOWELS = 'àáâãäåæèéêëìíîïòóôõöøùúûüāăąēĕėęěĩīĭįōŏőœũūŭůűų';
+const VIETNAMESE = 'ăâđêôơưáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ';
+const VIETNAMESE_BIG = 'ĂÂĐÊÔƠƯÁÀẢÃẠẮẰẲẴẶẤẦẨẪẬÉÈẺẼẸẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌỐỒỔỖỘỚỜỞỠỢÚÙỦŨỤỨỪỬỮỰÝỲỶỸỴ';
+const VOWELS = 'aeiou';
+const CYRILLIC = 'абвгдежзийклмнопрстуфхцчшщъыьэюяёіїєґ';
+const CYRILLIC_BIG = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯЁІЇЄҐ';
+const GREEK = 'αβγδεζηθικλμνξοπρςστυφχψωάέήίόύώϊϋΐ';
+const GREEK_SMALL = 'αβγδεζηθικλμνξοπρστυφχψωάέήίόύώ';
+const GREEK_BIG = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩΆΈΉΊΌΎΏ';
+
+const MODES: Mode[] = [
+  mode(6, AZ, VOWELS, pairUp(AZ, AZ.toUpperCase())),
+  mode(6, CYRILLIC, 'аеёиоуыэюяіїє', pairUp(CYRILLIC, CYRILLIC_BIG)),
+  mode(6, GREEK, 'αεηιουωάέήίόύώϊϋΐ', pairUp(GREEK_SMALL, GREEK_BIG)),
+  mode(6, `ءآأؤإئابةتثجحخدذرزسشصضطظعغفقكلمنهوىيپچژکگیێۆڕەھڵۇ\u200cٔ`, '', undefined, true),
+  mode(6, range(0x5d0, 0x5ea), '', undefined, true),
+  mode(7, AZ + ACCENTS, VOWELS + ACCENT_VOWELS, pairUp(AZ + ACCENTS, AZ.toUpperCase() + ACCENTS_BIG)),
+  mode(7, AZ + VIETNAMESE, VOWELS + VIETNAMESE.replace(/[đýỳỷỹỵ]/gu, ''), pairUp(AZ + VIETNAMESE, AZ.toUpperCase() + VIETNAMESE_BIG)),
+  mode(7, range(0x900, 0x963) + '\u200c\u200d'),
+  mode(7, range(0xe01, 0xe3a) + range(0xe40, 0xe4e)),
+  mode(8, range(0x3041, 0x3096) + range(0x30a1, 0x30fc) + '々'),
+  // The same Latin letters with every capital spelled out: McDonald, DeShawn.
+  mode(
+    8,
+    AZ + AZ.toUpperCase() + 'ßıİ&' + ACCENTS + ACCENTS_BIG,
+    VOWELS + VOWELS.toUpperCase() + ACCENT_VOWELS + Array.from(ACCENT_VOWELS).map((c) => pairUp(ACCENTS, ACCENTS_BIG).get(c)).join('') + 'ıİ',
+  ),
+  { bits: 16, on: [], off: [], capitals: new Map(), rightToLeft: false, raw: true },
+  { bits: 21, on: [], off: [], capitals: new Map(), rightToLeft: false, raw: true },
+];
+
+/** Shuffles the later questions, so common neighbours do not answer alike. */
+const scramble = (value: number, bits: number) => (value * 37 + 11) % 2 ** bits;
+
+const CODES = MODES.map(({ bits, on, off }) => {
+  const out = new Map<string, number>();
+  on.forEach((c, i) => out.set(c, scramble(i, bits - 1) * 2 + 1));
+  off.forEach((c, i) => out.set(c, scramble(i, bits - 1) * 2));
+  return out;
+});
+const LETTERS = CODES.map((codes) => new Map([...codes].map(([c, n]) => [n, c])));
+const SMALL = MODES.map((m) => new Map([...m.capitals].map(([small, big]) => [big, small])));
+const RAW_STEP = 40503; // odd, so it can be undone
+const rawBack = (bits: number) => {
+  let inverse = 1n;
+  const size = 1n << BigInt(bits);
+  for (let i = 0; i < 6; i++) inverse = (inverse * (2n - BigInt(RAW_STEP) * inverse)) % size;
+  return (inverse + size) % size;
+};
+
+const startsWord = (previous: string | undefined) => previous === undefined || SHARED.includes(previous);
+
+/** One number per letter, or null when this alphabet cannot spell the name exactly. */
+const spellIn = (index: number, letters: string[]): number[] | null => {
+  const m = MODES[index];
+  const out: number[] = [];
+  for (const [i, letter] of letters.entries()) {
+    if (m.raw) {
+      const code = letter.codePointAt(0) as number;
+      if (code >= 2 ** m.bits) return null;
+      out.push(Number((BigInt(code) * BigInt(RAW_STEP)) % (1n << BigInt(m.bits))));
+      continue;
+    }
+    let small = letter;
+    if (m.capitals.size > 0) {
+      const big = SMALL[index].get(letter);
+      const wantsBig = startsWord(letters[i - 1]);
+      if (big !== undefined && !wantsBig) return null;
+      if (big === undefined && wantsBig && m.capitals.has(letter)) return null;
+      small = big ?? letter;
+    }
+    const code = CODES[index].get(small);
+    if (code === undefined) return null;
+    out.push(code);
   }
-  return { bits: bits.map(Boolean), order: cost * 64 + ((value * 37) % 64) };
-})
-  .sort((a, b) => a.order - b.order)
-  .map((g) => g.bits);
-const groupKey = (bits: boolean[]) => bits.map(Number).join('');
-const GROUP_OF = new Map(GROUPS.map((bits, i) => [groupKey(bits), i]));
-
-const digits = (value: number, count: number) =>
-  Array.from({ length: count }, (_, i) => (value >> (6 * (count - 1 - i))) & 63);
-
-/** The groups for one character. */
-const codesFor = (alphabet: string[], character: string): number[] => {
-  const at = alphabet.indexOf(character);
-  if (at >= 0) return [at];
-  const code = character.codePointAt(0) as number;
-  if (code >= 0xc0 && code < 0x180) return [PAGE + ((code - 0xc0) >> 6), (code - 0xc0) & 63];
-  if (code < 0x1000) return [LONG, ...digits(code, 2)];
-  if (code < 0x41000) return [LONG + 1, ...digits(code - 0x1000, 3)];
-  return [LONG + 2, ...digits(code, 4)];
+  return out;
 };
 
-type Axis = { alphabet: number; codes: number[][]; threads: number };
+const readIn = (index: number, codes: number[]): string | null => {
+  const m = MODES[index];
+  const letters: string[] = [];
+  for (const code of codes) {
+    if (m.raw) {
+      const n = Number((BigInt(code) * rawBack(m.bits)) % (1n << BigInt(m.bits)));
+      if (n > 0x10ffff) return null;
+      letters.push(String.fromCodePoint(n));
+      continue;
+    }
+    const small = LETTERS[index].get(code);
+    if (small === undefined) return null;
+    letters.push(startsWord(letters.at(-1)) ? (m.capitals.get(small) ?? small) : small);
+  }
+  return letters.join('');
+};
 
-const spell = (name: string): Axis => {
+// - - - Laying the lines - - -
+
+type Side = { letters: string[]; mode: number; codes: number[]; passes: number; size: number };
+
+const spell = (name: string): Side => {
   const letters = Array.from(name);
-  let best: Axis | null = null;
-  ALPHABETS.forEach((alphabet, index) => {
-    const codes = letters.map((c) => codesFor(alphabet, c));
-    const threads = codes.reduce((n, c) => n + c.length * LETTER, KNOT);
-    if (!best || threads < best.threads) best = { alphabet: index, codes, threads };
-  });
-  return best as unknown as Axis;
+  for (let index = 0; index < MODES.length; index++) {
+    const codes = spellIn(index, letters);
+    if (!codes) continue;
+    const passes = MODES[index].bits + 1;
+    return { letters, mode: index, codes, passes, size: passes * (letters.length + 1) };
+  }
+  throw new Error('unreachable: the last alphabet holds every letter');
 };
 
-const repeats = (threads: number, other: number) =>
-  Math.min(MAX_REPEAT, Math.max(1, Math.round((other * 10) / (threads * 13))));
-
-const knot = (alphabet: number, check: number) => {
-  const value = (alphabet << 7) | check;
-  // Flip every other thread, so a plain value is not a bare stripe.
-  return Array.from({ length: KNOT }, (_, i) => (((value >> i) & 1) ^ (i & 1)) === 1);
+/** Checking bits for one side: one per letter in the last pass, and the spare dots. */
+const checkBits = (first: string, second: string, side: string, count: number) => {
+  const out: boolean[] = [];
+  for (let block = 0; out.length < count; block++) {
+    const word = hashNames(`${side}${String(block)}${first}`, second, 32);
+    for (let i = 0; i < 32 && out.length < count; i++) out.push(((word >>> i) & 1) === 1);
+  }
+  return out;
 };
 
-const layAxis = ({ alphabet, codes }: Axis, check: number, times: number, flip: boolean) => {
-  const one = [...codes.flat().flatMap((c) => GROUPS[c]), ...knot(alphabet, check)];
+const lay = (side: Side, check: boolean[], times: number, flip: boolean) => {
+  const { letters, codes, passes } = side;
+  const one: boolean[] = [];
+  for (let pass = 0; pass < passes; pass++) {
+    const last = pass === passes - 1;
+    letters.forEach((_, i) => one.push(last ? check[i] : ((codes[i] >> pass) & 1) === 1));
+    const dot = letters.length + pass - MODE_BITS;
+    one.push(pass < MODE_BITS ? ((side.mode >> pass) & 1) !== (pass & 1) : check[dot]);
+  }
   const all = Array.from({ length: times }, () => one).flat();
   return flip ? all.toReversed() : all;
 };
 
+const timesFor = (size: number, other: number) =>
+  Math.min(MAX_REPEAT, Math.max(1, Math.round((other * 10) / (size * 13))));
+
 const plan = (first: string, second: string) => {
   const a = spell(first);
   const b = spell(second);
-  return {
-    a,
-    b,
-    timesA: repeats(a.threads, b.threads),
-    timesB: repeats(b.threads, a.threads),
-    flip: RIGHT_TO_LEFT.has(a.alphabet),
-  };
+  return { a, b, timesA: timesFor(a.size, b.size), timesB: timesFor(b.size, a.size), flip: MODES[a.mode].rightToLeft };
 };
 
-/** Thread starts for the first name (`h`, across) and the second (`v`, down). */
+/** Line starts for the first name (`h`, across) and the second (`v`, down). */
 export const letterStarts = (first: string, second: string) => {
   const { a, b, timesA, timesB, flip } = plan(first, second);
-  const check = hashNames(first, second, 14);
   return {
-    h: layAxis(a, check >> 7, timesA, flip),
-    v: layAxis(b, check & 127, timesB, false),
+    h: lay(a, checkBits(first, second, '>', a.letters.length + a.passes), timesA, flip),
+    v: lay(b, checkBits(first, second, 'v', b.letters.length + b.passes), timesB, false),
   };
-};
-
-/** Every way one side could be read. The caller redraws to find the true one. */
-const readAxis = (starts: boolean[]) => {
-  const found: string[] = [];
-  for (let times = 1; times <= MAX_REPEAT; times++) {
-    const size = starts.length / times;
-    if (!Number.isInteger(size) || size < KNOT || (size - KNOT) % LETTER !== 0) continue;
-    if (!starts.every((s, i) => s === starts[i % size])) continue;
-    const end = starts.slice(size - KNOT, size);
-    const alphabet = end.reduce((n, s, i) => n | ((Number(s) ^ (i & 1)) << i), 0) >> 7;
-    const codes: number[] = [];
-    for (let i = 0; i < size - KNOT; i += LETTER)
-      codes.push(GROUP_OF.get(groupKey(starts.slice(i, i + LETTER))) as number);
-    let name = '';
-    let good = true;
-    for (let i = 0; i < codes.length && good; ) {
-      const c = codes[i++];
-      if (c < ALPHABETS[alphabet].length) {
-        name += ALPHABETS[alphabet][c];
-        continue;
-      }
-      const extra = c >= PAGE && c < LONG ? 1 : c >= LONG && c < LONG + 3 ? c - LONG + 2 : 0;
-      if (extra === 0 || i + extra > codes.length) {
-        good = false;
-        break;
-      }
-      const value = codes.slice(i, i + extra).reduce((n, x) => n * 64 + x, 0);
-      i += extra;
-      const code = c < LONG ? 0xc0 + (c - PAGE) * 64 + value : value + (c === LONG + 1 ? 0x1000 : 0);
-      if (code > 0x10ffff) good = false;
-      else name += String.fromCodePoint(code);
-    }
-    if (good) found.push(name);
-  }
-  return found;
 };
 
 const same = (a: boolean[], b: boolean[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Reads both names from the thread starts. Null when it is not a lettered print. */
+/** Every way one side could be read. The caller redraws to find the true one. */
+const readSide = (starts: boolean[]) => {
+  const found: string[] = [];
+  for (let times = 1; times <= MAX_REPEAT; times++) {
+    const size = starts.length / times;
+    if (!Number.isInteger(size)) continue;
+    if (!starts.every((s, i) => s === starts[i % size])) continue;
+    MODES.forEach((m, index) => {
+      const width = size / (m.bits + 1);
+      if (!Number.isInteger(width) || width < 1) return;
+      for (let pass = 0; pass < MODE_BITS; pass++) {
+        const dot = starts[pass * width + width - 1];
+        if (dot !== (((index >> pass) & 1) !== (pass & 1))) return;
+      }
+      const codes = Array.from({ length: width - 1 }, (_, i) => {
+        let code = 0;
+        for (let pass = 0; pass < m.bits; pass++) if (starts[pass * width + i]) code += 2 ** pass;
+        return code;
+      });
+      const name = readIn(index, codes);
+      if (name !== null) found.push(name);
+    });
+  }
+  return found;
+};
+
+/** Reads both names from the line starts. Null when it is not a lettered print. */
 export const readLetters = (h: boolean[], v: boolean[]) => {
-  const across = [...readAxis(h), ...readAxis(h.toReversed())];
+  const across = [...readSide(h), ...readSide(h.toReversed())];
   if (across.length === 0) return null;
-  for (const second of readAxis(v))
+  for (const second of readSide(v))
     for (const first of across) {
       const again = letterStarts(first, second);
       if (same(again.h, h) && same(again.v, v)) return { first, second };
@@ -161,41 +257,49 @@ export const readLetters = (h: boolean[], v: boolean[]) => {
   return null;
 };
 
-/** A letter beside the pattern. `at` counts starts from 0, to the letter's middle. */
-export type Mark = { text: string; at: number };
-/** Drawn beside each knot. */
+// - - - The letters beside the pattern - - -
+
 export const KNOT_MARK = '·';
 
-/** Where each letter goes: over (or beside) the threads it makes. */
+/**
+ * A letter beside the pattern. It sits over line `at`, counted from 0. An
+ * accent typed as its own character shares its letter's place, so `at` can fall
+ * between two lines and `from` to `to` are the lines it covers. `on` is the
+ * start of the first of those lines. `pass` counts from 0.
+ */
+export type Mark = { text: string; at: number; from: number; to: number; on: boolean; pass: number; passes: number };
+
+/** Hito shows capitals. Letters whose capital is more than one character stay as typed. */
+const shown = (text: string) => {
+  const big = text.toUpperCase();
+  return Array.from(big).length === Array.from(text).length ? big : text;
+};
+
 export const letterMarks = (first: string, second: string): { across: Mark[]; down: Mark[] } => {
   const { a, b, timesA, timesB, flip } = plan(first, second);
-  const side = (name: string, axis: Axis, times: number, reverse: boolean) => {
-    const letters = Array.from(name);
+  const starts = letterStarts(first, second);
+  const marksFor = ({ letters, passes, size }: Side, times: number, line: boolean[], reverse: boolean) => {
+    // Accents and joined emoji stay with the letter before them.
+    const groups: { text: string; from: number; to: number }[] = [];
+    letters.forEach((letter, i) => {
+      const before = groups.at(-1);
+      if (before && (/^[\p{M}\u200d\u200c]/u.test(letter) || before.text.endsWith('\u200d'))) {
+        before.text += letter;
+        before.to = i;
+      } else groups.push({ text: letter, from: i, to: i });
+    });
+    const dot = letters.length;
     const marks: Mark[] = [];
-    for (let t = 0; t < times; t++) {
-      let start = t * axis.threads;
-      let group: { text: string; from: number; to: number } | null = null;
-      const close = () => {
-        if (group) marks.push({ text: group.text, at: (group.from + group.to - 1) / 2 });
-        group = null;
-      };
-      letters.forEach((letter, i) => {
-        const size = axis.codes[i].length * LETTER;
-        // An accent, vowel sign or joined emoji shares its letter's threads.
-        const joins = group !== null && (/^[\p{M}\u200d\u200c]/u.test(letter) || (group as { text: string }).text.endsWith('\u200d'));
-        if (joins && group) {
-          group = { text: (group as { text: string }).text + letter, from: (group as { from: number }).from, to: start + size };
-        } else {
-          close();
-          group = { text: letter, from: start, to: start + size };
-        }
-        start += size;
-      });
-      close();
-      marks.push({ text: KNOT_MARK, at: start + (KNOT - 1) / 2 });
+    const total = times * size;
+    for (let run = 0; run < times * passes; run++) {
+      const start = run * (dot + 1);
+      for (const g of [...groups, { text: KNOT_MARK, from: dot, to: dot }]) {
+        const from = reverse ? total - 1 - start - g.to : start + g.from;
+        const to = reverse ? total - 1 - start - g.from : start + g.to;
+        marks.push({ text: shown(g.text), at: (from + to) / 2, from, to, on: line[reverse ? to : from], pass: run % passes, passes });
+      }
     }
-    const last = times * axis.threads - 1;
-    return reverse ? marks.map((m) => ({ ...m, at: last - m.at })).toReversed() : marks;
+    return reverse ? marks.toReversed() : marks;
   };
-  return { across: side(first, a, timesA, flip), down: side(second, b, timesB, false) };
+  return { across: marksFor(a, timesA, starts.h, flip), down: marksFor(b, timesB, starts.v, false) };
 };
