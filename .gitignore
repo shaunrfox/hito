@@ -27,3 +27,6 @@ storybook-static
 # panda
 /src/styled-system
 *.tgz
+
+# trial page bundle, built by `npm run trial`
+/trial/hito.js

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hito name prints</title>
+<meta name="claude:search" content="A tool for trying a stitched print made from two names. Type two names to see a hitomezashi (Japanese running stitch) pattern beside the first Hito pattern, and watch the names being read back from the stitches. Also lists what is tested and what decisions are open. White page, pale blue thread, monospace lettering.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500;600&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#13222b);--ink:light-dark(#16242c,#e8f0f4);--soft:light-dark(#4c626d,#a9bfca);--wall:light-dark(#b4d4e3,#2a4a5a);--wash:light-dark(#edf5f9,#1a2e39);--line:light-dark(#a9c3cf,#3d5a68);--go:light-dark(#0b6b8f,#7cc6e2);--warn:light-dark(#a3341f,#ffab98)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Source Sans 3',Verdana,sans-serif;overflow-x:clip}
+h2+p{margin-top:8px}
+h1,h2{font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4.4vw,44px)}h2{font-size:28px}h3{font-size:18px;margin:0 0 4px}
+p{margin:0;max-width:66ch}
+.in{max-width:1240px;margin:auto;padding:0 20px}
+.top{background:var(--wall)}
+.top .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px;padding-block:40px;align-items:center}
+form{display:grid;gap:18px;align-content:center}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px}
+input[type=text]{font:600 20px 'Source Code Pro',monospace;height:52px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);width:100%}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:0}
+legend{font-weight:600;font-size:15px;padding:0;margin-bottom:4px}
+.seg label{display:block;font-weight:400;font-size:16px}
+.seg input{position:absolute;opacity:0}
+.seg span{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);margin-right:-1px;background:var(--bg);cursor:pointer}
+.seg input:checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg input:focus-visible+span{outline:3px solid var(--go);outline-offset:2px;position:relative}
+.read{background:var(--bg);border-radius:4px;padding:14px 16px}
+.read b{font:600 20px 'Source Code Pro',monospace;overflow-wrap:anywhere}
+.paper{background:#fff;color:#16242c;aspect-ratio:4/5;width:min(100%,520px);margin:auto;padding:8% 9% 5%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;box-shadow:0 1px 2px #1b3a4a33,0 18px 40px #1b3a4a40}
+.paper canvas{width:auto;max-width:100%;height:auto;max-height:88%}
+.paper figcaption{font:600 clamp(12px,1.6vw,16px) 'Source Code Pro',monospace;letter-spacing:.06em;text-align:center;overflow-wrap:anywhere}
+figure{margin:0}
+section{padding:56px 0}
+.wash{background:var(--wash)}
+.grid{display:grid;gap:28px;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:24px}
+.pair{display:grid;gap:10px;align-content:start}
+.pair .names{font:600 16px 'Source Code Pro',monospace}
+.chip{background:#fff;padding:14px;border:1px solid var(--line)}
+.chip svg{display:block;width:100%;height:auto}.chip.old{height:130px}.chip.old svg{height:100%;max-height:100%;width:auto;max-width:100%;margin:auto}
+small{font-size:15px;color:var(--soft)}
+ol,ul{margin:20px 0 0;padding:0;list-style:none;display:grid;gap:20px}
+ol li{display:grid;grid-template-columns:44px 1fr;gap:14px;max-width:820px}
+ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.bad{color:var(--warn)}
+@media(max-width:860px){.top .in,.cols{grid-template-columns:minmax(0,1fr)}.top .in{padding-block:24px;gap:24px}.grid{grid-template-columns:1fr 1fr}section{padding:40px 0}}
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+<form id="f">
+<h1>Two names, one pattern</h1>
+<p>Type two names. The print redraws, then the page reads the names back from the picture’s pixels alone.</p>
+<div class="two"><label>First name<input type="text" id="a" value="Olivia" maxlength="60" autocomplete="off" spellcheck="false"></label><label>Second name<input type="text" id="b" value="Noah" maxlength="60" autocomplete="off" spellcheck="false"></label></div>
+<fieldset class="seg"><legend>Stitch</legend><label><input type="radio" name="rule" id="r1" value="running" checked><span>Running stitch</span></label><label><input type="radio" name="rule" id="r2" value="hito"><span>Hito’s own</span></label></fieldset>
+<fieldset class="seg"><legend>Layout</legend><label><input type="radio" name="layout" id="l1" value="mirror" checked><span>Mirrored</span></label><label><input type="radio" name="layout" id="l2" value="open"><span>Open</span></label></fieldset>
+<fieldset class="seg" id="tint"><legend>Cloth, running stitch only</legend><label><input type="radio" name="fill" id="c1" value="1" checked><span>Tinted</span></label><label><input type="radio" name="fill" id="c2" value=""><span>Thread only</span></label></fieldset>
+<div class="read" aria-live="polite"><small id="how">Read back from the picture</small><br><b id="out"></b></div>
+</form>
+<figure class="paper"><canvas id="print" role="img" aria-label="The stitched pattern"></canvas><figcaption id="cap"></figcaption></figure>
+</div></div>
+
+<section><div class="in">
+<h2>Names that looked the same now don’t</h2>
+<p>Today’s Hito is the small one on top. It only knows vowels from consonants. The new pattern is below it. Your two names come first.</p>
+<div class="grid" id="twins"></div>
+</div></section>
+
+<section class="wash"><div class="in">
+<h2>What I need from you</h2>
+<ol id="needs"></ol>
+</div></section>
+
+<section><div class="in cols">
+<div><h2>Where it stands</h2><ul id="done"></ul></div>
+<div><h2>What isn’t done</h2><ul id="todo"></ul></div>
+</div></section>
+
+<script src="hito.js"></script>
+<script src="status.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn}=Hito;
+const THREAD='#6fa9c4',TINT='#d6e8f1';
+const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
+const draw=(cv,w,fill)=>{
+  const {cols,rows}=cellsOf(w),s=Math.max(8,Math.round(1000/cols)),m=s;
+  cv.width=cols*s+2*m;cv.height=rows*s+2*m;
+  const c=cv.getContext('2d',{willReadFrequently:true});
+  c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.translate(m,m);
+  const k=fill&&cloth(w);
+  if(k){c.fillStyle=TINT;k.forEach((r,y)=>r.forEach((on,x)=>on&&c.fillRect(x*s,y*s,s,s)))}
+  c.strokeStyle=THREAD;c.lineWidth=s*.15;c.lineCap='round';c.beginPath();
+  for(const t of stitches(w)){c.moveTo(t.x*s,t.y*s);c.lineTo((t.x+(t.across?1:0))*s,(t.y+(t.across?0:1))*s)}
+  c.stroke();return {s,m,cols,rows};
+};
+// Reads only pixels: is there thread at the middle of each grid edge?
+const readPixels=(cv,{s,m,cols,rows},rule)=>{
+  const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data,seen=[];
+  const thread=(x,y)=>d[(Math.round(y)*cv.width+Math.round(x))*4]<160;
+  for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++){
+    if(x<cols&&thread(m+(x+.5)*s,m+y*s))seen.push({x,y,across:true});
+    if(y<rows&&thread(m+x*s,m+(y+.5)*s))seen.push({x,y,across:false});
+  }
+  const st=startsFrom(seen,cols,rows,rule);return st&&unweave(st.h,st.v,rule);
+};
+const show=()=>{
+  const a=tidyName($('a').value),b=tidyName($('b').value),rule=val('rule'),out=$('out');
+  $('tint').disabled=rule!=='running';$('tint').style.opacity=rule==='running'?1:.45;
+  $('cap').textContent=[a,b].filter(Boolean).join(' & ');
+  const g=draw($('print'),weave(a,b,val('layout'),rule),val('fill')),r=readPixels($('print'),g,rule);
+  const ok=r&&r.first===a&&r.second===b;out.className=ok?'':'bad';
+  out.textContent=ok?`${r.first||'(blank)'} & ${r.second||'(blank)'}`:'This one did not read back. Tell Claude the names.';
+  $('how').textContent=`Read back from the picture: ${g.cols} × ${g.rows} cells`;
+  twins();
+};
+const svg=(w,cls)=>{const {cols,rows}=cellsOf(w),k=val('fill')&&cloth(w);return `<svg viewBox="-.5 -.5 ${cols+1} ${rows+1}" ${cls?`width="${cols*18}" height="${rows*18}"`:''} aria-hidden="true">${k?`<path fill="${TINT}" d="${k.flatMap((r,y)=>r.map((o,x)=>o?`M${x} ${y}h1v1h-1z`:'')).join('')}"/>`:''}<path fill="none" stroke="${THREAD}" stroke-width=".15" stroke-linecap="round" d="${stitches(w).map(t=>`M${t.x} ${t.y}${t.across?'h1':'v1'}`).join('')}"/></svg>`};
+const twins=()=>{$('twins').innerHTML=[[tidyName($('a').value),tidyName($('b').value)],['Sam','Tim'],['Sam','Tom'],['Dan','Kim']].map(([a,b])=>`<div class="pair"><div class="names">${esc(a)} & ${esc(b)}</div><div class="chip old">${svg({rule:'hito',h:[...a].map(isOn),v:[...b].map(isOn)},1)}</div><div class="chip">${svg(weave(a,b,val('layout'),val('rule')))}</div></div>`).join('')};
+$('needs').innerHTML=STATUS.needs.map(([t,d],i)=>`<li><b>${i+1}</b><div><h3>${t}</h3><p>${d}</p></div></li>`).join('');
+for(const k of['done','todo'])$(k).innerHTML=STATUS[k].map(([t,d])=>`<li><h3>${t}</h3><p>${d}</p></li>`).join('');
+$('f').addEventListener('input',show);$('f').addEventListener('submit',e=>e.preventDefault());
+show();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input[id]').forEach(e=>{if(e.type!=='file')was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(was).filter(i=>$(i)&&v($(i))!==was[i]).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b){if(b)e.click()}else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

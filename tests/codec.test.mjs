@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { packNames, tidyName, unpackNames } from '../src/codec/names.ts';
+import { cellsOf, LAYOUTS, RULES, startsFrom, stitches, unweave, weave } from '../src/codec/weave.ts';
+
+/** Draws the pattern, throws everything away but the stitches, and reads them. */
+const readBack = (a, b, layout, rule) => {
+  const w = weave(a, b, layout, rule);
+  const { cols, rows } = cellsOf(w);
+  const starts = startsFrom(stitches(w), cols, rows, rule);
+  return { read: unweave(starts.h, starts.v, rule), key: [...w.h, 2, ...w.v].map(Number).join('') };
+};
+
+const PAIRS = [
+  ['Sam', 'Tim'], ['Tim', 'Sam'], ['Sam', 'Tom'], ['sam', 'tim'], ['SAM', 'TIM'], ['A', 'B'], ['', ''], ['', 'A'], ['A', ''],
+  ['Zoë', 'Zoe'], ['Zoe', 'Zoë'], ['Jo', 'Al'], ['Jean-Luc', 'Marie-Hélène'], ["D'Arcy", 'O’Neil'],
+  ['José Ángel', 'María Guadalupe'], ['Łukasz', 'Żaneta'], ['Şule', 'İbrahim'], ['Straße', 'ẞ'],
+  ['Дмитрий', 'Анастасія'], ['Αλέξανδρος', 'Ελένη'], ['محمد', 'فاطمة'], ['נועם', 'שירה'],
+  ['陳', '李'], ['さくら', '大翔'], ['민준', '서연'], ['สมชาย', 'กนกวรรณ'], ['अर्जुन', 'प्रिया'], ['அருண்', 'கவிதா'],
+  ['Nguyễn Thị', 'Trần'], ['😀', '👩‍❤️‍👩'], ['e\u0301', 'é'], ['a b', 'a  b'], [' a', 'a '], ['a', '\u0000'], ['\u0000\u0000', ''],
+  ['𠮷', '吉'], ['\ud800', 'x'], ['ab', 'c'], ['a', 'bc'], ['III', 'lll'], ['McDonald', 'MacDonald'], ['DeShawn', 'Deshawn'],
+  ['Christopher-James', 'Alexandra-Elizabeth'], ['Wolfeschlegelsteinhausenbergerdorff', 'Anne'],
+];
+
+for (const rule of RULES)
+  for (const layout of LAYOUTS)
+    test(`${rule}, ${layout}: every pair reads back and no two match`, () => {
+      const seen = new Map();
+      for (const [a, b] of PAIRS) {
+        const { read, key } = readBack(a, b, layout, rule);
+        assert.deepEqual(read && [read.first, read.second], [a, b]);
+        assert.ok(!seen.has(key), `${a} + ${b} matches ${seen.get(key)}`);
+        seen.set(key, `${a} + ${b}`);
+      }
+    });
+
+test('packing is exact for random text and any seed', () => {
+  let s = 1;
+  const rand = (n) => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 8) % n;
+  const pools = [[97, 26], [65, 58], [0x4e00, 20000], [0, 0xd7ff], [0x10000, 0xfffff], [0xc0, 0x100]];
+  const word = () => {
+    const [from, size] = pools[rand(pools.length)];
+    return Array.from({ length: rand(12) }, () => String.fromCodePoint(from + rand(size))).join('');
+  };
+  for (let i = 0; i < 4000; i++) {
+    const [a, b, seed] = [word(), word(), BigInt(rand(1 << 20))];
+    assert.deepEqual(unpackNames(packNames(a, b, seed)), { first: a, second: b, seed });
+  }
+});
+
+test('a damaged pattern is refused, not misread', () => {
+  const w = weave('Olivia', 'Noah', 'open', 'running');
+  for (let i = 0; i < w.h.length; i++) {
+    const h = w.h.with(i, !w.h[i]);
+    assert.equal(unweave(h, w.v, 'running'), null);
+  }
+});
+
+test('the text field tidies spelling, not names', () => {
+  assert.equal(tidyName('  Zoe\u0308   Ann '), 'Zoë Ann');
+});
