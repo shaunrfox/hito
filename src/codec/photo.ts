@@ -1,45 +1,30 @@
-// Reads the two names back from a phone photo of a finished print.
+// Reads the two names back from a phone photo of a finished print. It reads the
+// look we sell: letters on the edges, Hito's own rule, any of the five styles.
 //
-// Only the stitches are used. The steps:
+// Only the stitches and the dots are used, never the printed letters. The steps:
 //   1. Keep what looks like thin darker lines (so tint, light and shadow drop out).
 //   2. Find a small patch where such lines repeat evenly in two directions.
 //   3. Grow outward from it, lining the grid up with the photo as it goes.
 //   4. Measure every grid edge: stitch or no stitch. Each start repeats along a
 //      whole line, so the line votes on it.
-//   5. Try the grid sizes, places and turns that explain the edges best. The
-//      checksum in the pattern decides, so a wrong reading is very unlikely.
+//   5. Look for a dot in the middle of every cell.
+//   6. Try the grid sizes, places and turns that explain the edges best. The
+//      checksum in the dots, and drawing the names again, decide.
 import { readLetters } from './lettered.ts';
-import { grid, unweave, type Layout, type Reading, type Rule } from './weave.ts';
 
 export type Photo = { data: Uint8ClampedArray; width: number; height: number };
 export type Point = [x: number, y: number];
 export type PhotoReading = {
   first: string;
   second: string;
-  rule: Rule;
-  layout: Layout;
   /** The pattern's corners in the photo: top left, top right, bottom right, bottom left of the print. */
   corners: [Point, Point, Point, Point];
 };
 
-/**
- * The most patterns one photo may put to the checksum. `mirror` and `open`
- * carry 20 bits, so a photo with no true answer in it is misread as one of them
- * with a chance of at most MAX_TRIES * 2 / 2^20, about 1 in 1,000. (One pattern
- * can be checked as both, hence the 2.) A photo that reads at once uses 1 try.
- */
-export const MAX_TRIES = 500;
-/**
- * `lettered` carries its names in the dots, with a 16-bit checksum. Each try
- * also has to find names whose number of letters, and vowels, match the stitches
- * line for line. For names of a and b letters that is a chance below
- * 2^-(16 + a + b) for each of the few lengths the dots could have.
- */
-export const MAX_LETTERED_TRIES = 400;
-/** Share of a lettered print's dots that may be misjudged. The copies outvote them. */
-const DOTS_WRONG = 0.25;
-/** More lines than this on a side is never a lettered print. */
-const MOST_LETTERED = 60;
+/** Share of the dots that may be misjudged. Dots at random look right at about 0.17. */
+const DOTS_WRONG = 0.1;
+/** More lines than this on a side is never one of our prints: the shop takes 40 letters a name. */
+const MOST_LINES = 50;
 
 const LONG_SIDE = 2000;
 /** Patches grown before giving up, and patches looked at. */
@@ -118,12 +103,36 @@ const boxMean = ({ d, w, h }: Plane, r: number): Float32Array => {
   return pass(pass(d, w, h, 1, w), h, w, w, 1);
 };
 
-/** How much darker each spot is than its surroundings, capped so strong clutter can't shout. */
-const lines = (p: Plane): Plane => {
-  const wide = boxMean(p, 5);
-  const d = new Float32Array(p.d.length);
-  for (let i = 0; i < d.length; i++) d[i] = Math.max(0, Math.min(0.5, wide[i] - p.d[i]));
-  return { d, w: p.w, h: p.h };
+/** `d` is how strong the line is. `c` and `s` give its way: strength times cosine and sine of twice the angle of its normal. */
+type Lines = Plane & { c: Float32Array; s: Float32Array };
+
+/** Shaded by how much each spot looks like a thin dark line. Dots curve both ways, so they drop out. */
+const lines = ({ d: raw, w, h }: Plane): Lines => {
+  const pass = (src: Float32Array, step: number) => {
+    const out = src.slice();
+    for (let i = step; i < src.length - step; i++) out[i] = (src[i - step] + 2 * src[i] + src[i + step]) / 4;
+    return out;
+  };
+  const s = pass(pass(raw, 1), w);
+  const d = new Float32Array(raw.length);
+  const cos = new Float32Array(raw.length);
+  const sin = new Float32Array(raw.length);
+  for (let y = 2; y < h - 2; y++)
+    for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x;
+      const xx = s[i - 2] + s[i + 2] - 2 * s[i];
+      const yy = s[i - 2 * w] + s[i + 2 * w] - 2 * s[i];
+      const both = xx + yy;
+      if (both <= 0) continue;
+      const xy = (s[i - w - 1] + s[i + w + 1] - s[i - w + 1] - s[i + w - 1]);
+      // Strong clutter is capped, so it can't shout.
+      const apart = Math.sqrt((xx - yy) ** 2 + 4 * xy * xy);
+      if (apart < 1e-6) continue;
+      d[i] = Math.min(0.5, both, apart);
+      cos[i] = (d[i] * (xx - yy)) / apart;
+      sin[i] = (d[i] * 2 * xy) / apart;
+    }
+  return { d, w, h, c: cos, s: sin };
 };
 
 // - - - Finding evenly repeating lines - - -
@@ -273,7 +282,7 @@ const seedsIn = (p: Plane, level: number): Seed[] => {
           const la = Math.hypot(...a);
           const lb = Math.hypot(...b);
           const cross = a[0] * b[1] - a[1] * b[0];
-          if (Math.max(la, lb) / Math.min(la, lb) > 1.9 || Math.abs(cross) < 0.75 * la * lb) continue;
+          if (Math.max(la, lb) / Math.min(la, lb) > 2.3 || Math.abs(cross) < 0.75 * la * lb) continue;
           const score = Math.min(peaks[i].p, peaks[j].p);
           if (best && score <= best.score) continue;
           const [fu, fv]: Point[] = Math.abs(a[0]) > Math.abs(b[0]) ? [a, b] : [b, a];
@@ -436,9 +445,18 @@ const LOOK_HANN = Float32Array.from({ length: SAMPLES }, (_, i) => 0.5 - 0.5 * M
 const LOOK_COS = Float32Array.from({ length: SAMPLES }, (_, i) => Math.cos((2 * Math.PI * (i + 0.5)) / FINE));
 const LOOK_SIN = Float32Array.from({ length: SAMPLES }, (_, i) => -Math.sin((2 * Math.PI * (i + 0.5)) / FINE));
 
+/** Twice the angle of the normal of a line that runs along `along`. */
+const normal = ([x, y]: Point): Point => {
+  const l = x * x + y * y;
+  return [(y * y - x * x) / l, (-2 * x * y) / l];
+};
+
 /** Looks at a few cells around a grid point. How far off are the lines, and how clear? */
-const look = (p: Plane, centre: Point, du: Point, dv: Point) => {
-  let all = 0, ur = 0, ui = 0, vr = 0, vi = 0, seen = 0;
+const look = (p: Lines, centre: Point, du: Point, dv: Point) => {
+  let allU = 0, allV = 0, ur = 0, ui = 0, vr = 0, vi = 0, seen = 0;
+  // Lines along v tell where u is, and the other way round.
+  const [uc, us] = normal(dv);
+  const [vc, vs] = normal(du);
   for (let j = 0; j < SAMPLES; j++) {
     const v = (j + 0.5) / FINE - SPAN / 2;
     let rowSum = 0;
@@ -449,30 +467,33 @@ const look = (p: Plane, centre: Point, du: Point, dv: Point) => {
       const X = Math.floor(x);
       const Y = Math.floor(y);
       if (X < 0 || Y < 0 || X >= p.w - 1 || Y >= p.h - 1) continue;
+      seen++;
       const fx = x - X;
       const fy = y - Y;
       const k = Y * p.w + X;
-      const value = (p.d[k] * (1 - fx) + p.d[k + 1] * fx) * (1 - fy) + (p.d[k + p.w] * (1 - fx) + p.d[k + p.w + 1] * fx) * fy;
-      const m = value * LOOK_HANN[i] * LOOK_HANN[j];
-      seen++;
-      rowSum += m;
-      ur += m * LOOK_COS[i];
-      ui += m * LOOK_SIN[i];
+      const m = LOOK_HANN[i] * LOOK_HANN[j];
+      const a = m * (1 - fx) * (1 - fy), b = m * fx * (1 - fy), e = m * (1 - fx) * fy, f = m * fx * fy;
+      const c = p.c[k] * a + p.c[k + 1] * b + p.c[k + p.w] * e + p.c[k + p.w + 1] * f;
+      const s = p.s[k] * a + p.s[k + 1] * b + p.s[k + p.w] * e + p.s[k + p.w + 1] * f;
+      const mu = Math.max(0, c * uc + s * us);
+      allU += mu;
+      ur += mu * LOOK_COS[i];
+      ui += mu * LOOK_SIN[i];
+      rowSum += Math.max(0, c * vc + s * vs);
     }
-    all += rowSum;
+    allV += rowSum;
     vr += rowSum * LOOK_COS[j];
     vi += rowSum * LOOK_SIN[j];
   }
-  const ok = seen > SAMPLES * SAMPLES * 0.6 && all > 1e-6;
+  const ok = seen > SAMPLES * SAMPLES * 0.6 && allU > 1e-3 && allV > 1e-3;
   return {
-    clear: ok ? Math.min(Math.hypot(ur, ui), Math.hypot(vr, vi)) / all : 0,
-    strong: all / (SAMPLES * SAMPLES),
+    clear: ok ? Math.min(Math.hypot(ur, ui) / allU, Math.hypot(vr, vi) / allV) : 0,
     du: -Math.atan2(ui, ur) / (2 * Math.PI),
     dv: -Math.atan2(vi, vr) / (2 * Math.PI),
   };
 };
 
-const CLEAR = 0.14;
+const CLEAR = 0.3;
 
 const slopes = (fit: Fit, u: number, v: number): [Point, Point] => {
   const a = fit.at(u - 1, v), b = fit.at(u + 1, v), c = fit.at(u, v - 1), d = fit.at(u, v + 1);
@@ -482,17 +503,16 @@ const slopes = (fit: Fit, u: number, v: number): [Point, Point] => {
 /** `cell`: size in pixels. */
 type Grown = { cell: number; fit: Fit; pins: Pin[] };
 
-const grow = (p: Plane, seed: Seed): Grown | null => {
-  const { fu, fv } = seed;
-  const D = fu[0] * fv[1] - fu[1] * fv[0];
-  const du: Point = [fv[1] / D, -fv[0] / D];
-  const dv: Point = [-fu[1] / D, fu[0] / D];
+/** Follows the grid outward from (0, 0), as far as it goes. */
+const grow = (bright: Plane, p: Lines, from: Fit): Grown | null => {
+  const [du, dv] = slopes(from, 0, 0);
   // Cells between looks. A small grid needs every one.
-  const hops = Math.max(p.w, p.h) * Math.hypot(...fu) < 50 ? 1 : 2;
-  const start = look(p, [seed.x, seed.y], du, dv);
-  if (start.clear < CLEAR) return null;
-  const x0 = seed.x + start.du * du[0] + start.dv * dv[0];
-  const y0 = seed.y + start.du * du[1] + start.dv * dv[1];
+  const hops = Math.max(p.w, p.h) / Math.hypot(...du) < 50 ? 1 : 2;
+  const middle = from.at(0, 0);
+  const first = look(p, middle, du, dv);
+  if (first.clear < CLEAR) return null;
+  const x0 = middle[0] + first.du * du[0] + first.dv * dv[0];
+  const y0 = middle[1] + first.du * du[1] + first.dv * dv[1];
   let fit = new Fit([du[0], dv[0], x0, du[1], dv[1], y0, 0, 0]);
   const key = (i: number, j: number) => (i + 500) * 1000 + j + 500;
   const pins = new Map<number, Pin & { i: number; j: number }>();
@@ -523,9 +543,12 @@ const grow = (p: Plane, seed: Seed): Grown | null => {
       const got = look(p, [x, y], su, sv);
       tried.set(key(i, j), (tried.get(key(i, j)) ?? 0) + 1);
       if (got.clear < CLEAR || Math.abs(got.du) > 0.3 || Math.abs(got.dv) > 0.3) continue;
+      const [px, py] = [x + got.du * su[0] + got.dv * sv[0], y + got.du * su[1] + got.dv * sv[1]];
+      // Tiles and other grids have lines too, but not the beat of stitches.
+      if (beatAt(bright, new Fit([su[0], sv[0], px, su[1], sv[1], py, 0, 0])) < 0.35) continue;
       pins.set(key(i, j), {
         i, j, u, v, weight: got.clear,
-        x: x + got.du * su[0] + got.dv * sv[0], y: y + got.du * su[1] + got.dv * sv[1],
+        x: px, y: py,
       });
       added++;
     }
@@ -551,7 +574,7 @@ const grow = (p: Plane, seed: Seed): Grown | null => {
 };
 
 /** Looks again at every pin with the whole sheet known, and lets the sheet bend. */
-const settle = (p: Plane, start: Fit, pins: Pin[], rounds: number): Grown | null => {
+const settle = (p: Lines, start: Fit, pins: Pin[], rounds: number): Grown | null => {
   let list = pins;
   let fit = start;
   for (let round = 0; round < rounds; round++) {
@@ -571,7 +594,7 @@ const settle = (p: Plane, start: Fit, pins: Pin[], rounds: number): Grown | null
 };
 
 /** The same grid on a sharper picture, `scale` times as large. */
-const sharpen = (p: Plane, grown: Grown, scale: number): Grown | null => {
+const sharpen = (p: Lines, grown: Grown, scale: number): Grown | null => {
   const pins = grown.pins.map((q) => ({ ...q, x: (q.x + 0.5) * scale - 0.5, y: (q.y + 0.5) * scale - 0.5 }));
   return settle(p, fitPins(pins, scaled(grown.fit, scale), true, true), pins, 2);
 };
@@ -591,29 +614,51 @@ const scaled = (fit: Fit, scale: number): Fit => {
  * right one moved by half a cell. Each entry turns the pattern's own grid points
  * (u, v) into points of the grid we found: a * u + b * v + shift.
  */
-type Meaning = { a: Point; b: Point; shift: Point };
+type Meaning = { a: Point; b: Point };
 const MEANINGS: Meaning[] = [
-  { a: [1, 0], b: [0, 1], shift: [0, 0] },
-  ...([[0, 0], [1, 0], [0, 1], [1, 1]] as Point[]).map((shift): Meaning => ({ a: [2, 0], b: [0, 2], shift })),
-  ...([[0, 0], [1, 0]] as Point[]).map((shift): Meaning => ({ a: [1, -1], b: [1, 1], shift })),
-  ...([[0.5, 0.5], [0.5, 0], [0, 0.5]] as Point[]).map((shift): Meaning => ({ a: [1, 0], b: [0, 1], shift })),
+  { a: [1, 0], b: [0, 1] },
+  // Names with no vowels, or in other scripts, start every line alike. Then lines lie two cells apart.
+  { a: [0.5, 0], b: [0, 0.5] },
+  { a: [0.5, 0], b: [0, 1] },
+  { a: [1, 0], b: [0, 0.5] },
+  // Steps of stitches on the slant can hide the finer grid, or the coarser one.
+  { a: [0.5, -0.5], b: [0.5, 0.5] },
+  { a: [1, -1], b: [1, 1] },
+  { a: [2, 0], b: [0, 2] },
+  { a: [2, 0], b: [0, 1] },
+  { a: [1, 0], b: [0, 2] },
 ];
+
+/** Lines the grid up around one spot, trying every meaning. The best beat wins. */
+const start = (p: Plane, thin: Lines, { x, y, fu, fv }: Seed): { fit: Fit; beat: number } | null => {
+  const D = fu[0] * fv[1] - fu[1] * fv[0];
+  const u: Point = [fv[1] / D, -fv[0] / D];
+  const v: Point = [-fu[1] / D, fu[0] / D];
+  let best: { fit: Fit; beat: number } | null = null;
+  for (const { a, b } of MEANINGS) {
+    const du: Point = [a[0] * u[0] + a[1] * v[0], a[0] * u[1] + a[1] * v[1]];
+    const dv: Point = [b[0] * u[0] + b[1] * v[0], b[0] * u[1] + b[1] * v[1]];
+    if (Math.min(Math.hypot(...du), Math.hypot(...dv)) < 4) continue;
+    const got = look(thin, [x, y], du, dv);
+    if (got.clear < CLEAR) continue;
+    const fit = new Fit([du[0], dv[0], x + got.du * du[0] + got.dv * dv[0], du[1], dv[1], y + got.du * du[1] + got.dv * dv[1], 0, 0]);
+    const clear = beatAt(p, fit);
+    if (!best || clear > best.beat) best = { fit, beat: clear };
+  }
+  return best;
+};
+const PATCH = 4;
+/** The beat of the few cells around (0, 0). */
+const beatAt = (p: Plane, fit: Fit) =>
+  beat(measure(p, { at: (s, t) => fit.at(s, t), u: [-PATCH, PATCH], v: [-PATCH, PATCH] }), 0);
 
 /** A grid ready to measure: pattern points to photo points, and the points it covers. */
 type Sheet = { at: (u: number, v: number) => Point; u: [number, number]; v: [number, number] };
 const MARGIN = 4;
 
-const sheetFor = ({ fit, pins }: Grown, { a, b, shift }: Meaning): Sheet => {
-  const D = a[0] * b[1] - a[1] * b[0];
-  const range = (get: (q: Pin) => number): [number, number] => {
-    const all = pins.map(get);
-    return [Math.floor(Math.min(...all)) - MARGIN, Math.ceil(Math.max(...all)) + MARGIN];
-  };
-  return {
-    at: (u, v) => fit.at(a[0] * u + b[0] * v + shift[0], a[1] * u + b[1] * v + shift[1]),
-    u: range((q) => ((q.u - shift[0]) * b[1] - (q.v - shift[1]) * b[0]) / D),
-    v: range((q) => ((q.v - shift[1]) * a[0] - (q.u - shift[0]) * a[1]) / D),
-  };
+const sheetFor = ({ fit, pins }: Grown): Sheet => {
+  const range = (all: number[]): [number, number] => [Math.min(...all) - MARGIN, Math.max(...all) + MARGIN];
+  return { at: (u, v) => fit.at(u, v), u: range(pins.map((q) => q.u)), v: range(pins.map((q) => q.v)) };
 };
 
 // - - - Measuring the edges - - -
@@ -621,11 +666,20 @@ const sheetFor = ({ fit, pins }: Grown, { a, b, shift }: Meaning): Sheet => {
 /**
  * Votes per edge, from -1 (no stitch) to 1 (stitch), on a board of
  * `w` by `h` grid points. `across[y * w + x]` runs right from the point,
- * `up[y * w + x]` runs down from it. `dots` says how much darker the middle of
- * the cell right of and below the point is than the cloth around it, and
- * `trust`, up to 1, how clear the picture is there.
+ * `up[y * w + x]` runs down from it. `rawAcross` and `rawUp` say how much
+ * darker the edge is than the paper beside it. `dots` says that of the middle
+ * of the cell right of and below the point, and `stitch` of a stitch near by.
  */
-type Edges = { w: number; h: number; across: Float32Array; up: Float32Array; dots: Float32Array; trust: Float32Array };
+type Edges = {
+  w: number;
+  h: number;
+  across: Float32Array;
+  up: Float32Array;
+  rawAcross: Float32Array;
+  rawUp: Float32Array;
+  dots: Float32Array;
+  stitch: Float32Array;
+};
 
 const sampler = ({ d, w: pw, h: ph }: Plane) =>
   (x: number, y: number) => {
@@ -673,14 +727,15 @@ const measure = (p: Plane, { at, u, v }: Sheet): Edges => {
   const local = boxMean(both, 3);
   const typical = Float32Array.from(local).sort()[Math.floor(local.length * 0.6)];
   const least = Math.max(0.004, typical * 0.4);
-  const trust = new Float32Array(w * h);
+  const stitch = new Float32Array(w * h);
+  const rawAcross = across.slice();
+  const rawUp = up.slice();
   for (let i = 0; i < across.length; i++) {
-    const stitch = Math.max(least, local[i]);
-    across[i] = Math.max(-1, Math.min(1, (2 * across[i]) / stitch - 1));
-    up[i] = Math.max(-1, Math.min(1, (2 * up[i]) / stitch - 1));
-    trust[i] = Math.min(1, stitch / (typical + 1e-9));
+    stitch[i] = Math.max(least, local[i]);
+    across[i] = Math.max(-1, Math.min(1, (2 * across[i]) / stitch[i] - 1));
+    up[i] = Math.max(-1, Math.min(1, (2 * up[i]) / stitch[i] - 1));
   }
-  return { w, h, across, up, dots, trust };
+  return { w, h, across, up, rawAcross, rawUp, dots, stitch };
 };
 
 /**
@@ -688,9 +743,9 @@ const measure = (p: Plane, { at, u, v }: Sheet): Edges => {
  * little off, since petals pull it to one side. So this looks at a few spots
  * around each middle, and lets neighbouring cells agree on the best one.
  */
-const findDots = (p: Plane, { at, u, v }: Sheet, { w, h, dots, trust }: Edges, x0: number, y0: number, x1: number, y1: number) => {
+const findDots = (p: Plane, { at, u, v }: Sheet, { w, h, dots, stitch }: Edges, x0: number, y0: number, x1: number, y1: number) => {
   const sample = sampler(p);
-  const REACH = 3;
+  const REACH = 1;
   const PACE = 0.05;
   const side = 2 * REACH + 1;
   const wide = x1 - x0;
@@ -704,15 +759,13 @@ const findDots = (p: Plane, { at, u, v }: Sheet, { w, h, dots, trust }: Edges, x
       const a = at(cu + 0.5, cv), b = at(cu - 0.5, cv), e = at(cu, cv + 0.5), f = at(cu, cv - 0.5);
       const ux = a[0] - b[0], uy = a[1] - b[1], vx = e[0] - f[0], vy = e[1] - f[1];
       const spot = (du: number, dv: number) => sample(c[0] + du * ux + dv * vx, c[1] + du * uy + dv * vy);
-      const clear = Math.max(0.05, trust[(y0 + y) * w + x0 + x]);
       for (let j = 0; j < side; j++)
         for (let i = 0; i < side; i++) {
           const du = (i - REACH) * PACE;
           const dv = (j - REACH) * PACE;
           const around = spot(du + 0.24, dv) + spot(du - 0.24, dv) + spot(du, dv + 0.24) + spot(du, dv - 0.24);
           const inside = 2 * spot(du, dv) + (spot(du + 0.04, dv + 0.04) + spot(du - 0.04, dv + 0.04) + spot(du + 0.04, dv - 0.04) + spot(du - 0.04, dv - 0.04)) / 2;
-          // Glare and blur fade dots and stitches alike, so weigh by the stitches near by.
-          all[((y * wide + x) * side + j) * side + i] = (around - inside) / 4 / clear;
+          all[((y * wide + x) * side + j) * side + i] = (around - inside) / 4;
         }
     }
   for (let y = 0; y < tall; y++)
@@ -723,7 +776,7 @@ const findDots = (p: Plane, { at, u, v }: Sheet, { w, h, dots, trust }: Edges, x
         let sum = 0;
         for (let j = Math.max(0, y - 2); j <= Math.min(tall - 1, y + 2); j++)
           for (let i = Math.max(0, x - 2); i <= Math.min(wide - 1, x + 2); i++)
-            sum += Math.max(0, Math.min(1, all[(j * wide + i) * side * side + k])) * trust[(y0 + j) * w + x0 + i];
+            sum += Math.max(0, Math.min(stitch[(y0 + j) * w + x0 + i], all[(j * wide + i) * side * side + k]));
         if (sum > top) {
           top = sum;
           best = k;
@@ -734,41 +787,25 @@ const findDots = (p: Plane, { at, u, v }: Sheet, { w, h, dots, trust }: Edges, x
 };
 
 /** How well every short stretch of edges alternates, whatever the pattern: near 1 for a print, near 0.3 for chance. */
-const beat = ({ w, h, across, up }: Edges) => {
+const beat = ({ w, h, across, up }: Edges, most = MARGIN) => {
   const RUN = 6;
-  let running = 0;
-  let hito = 0;
+  // A small print leaves few whole runs inside the margin.
+  const margin = Math.max(0, Math.min(most, Math.floor((Math.min(w, h) - RUN - 4) / 2)));
+  let sum = 0;
   let count = 0;
-  for (let y = MARGIN; y < h - MARGIN - RUN; y++)
-    for (let x = MARGIN; x < w - MARGIN - RUN; x++) {
-      let ax = 0, ay = 0, ux = 0, uy = 0;
+  for (let y = margin; y < h - margin - RUN; y++)
+    for (let x = margin; x < w - margin - RUN; x++) {
+      let a = 0;
+      let b = 0;
       for (let k = 0; k < RUN; k++) {
         const s = k % 2 ? -1 : 1;
-        ax += s * across[y * w + x + k];
-        ay += s * across[(y + k) * w + x];
-        ux += s * up[y * w + x + k];
-        uy += s * up[(y + k) * w + x];
+        a += s * across[(y + k) * w + x];
+        b += s * up[y * w + x + k];
       }
-      running += Math.abs(ax) + Math.abs(uy);
-      hito += Math.abs(ay) + Math.abs(ux);
+      sum += Math.abs(a) + Math.abs(b);
       count += 2 * RUN;
     }
-  return count ? Math.max(running, hito) / count : 0;
-};
-
-/** The same board, turned a quarter clockwise. */
-const quarter = ({ w, h, across, up, dots, trust }: Edges): Edges => {
-  const out: Edges = { w: h, h: w, across: new Float32Array(w * h).fill(-1), up: new Float32Array(w * h).fill(-1), dots: new Float32Array(w * h), trust: new Float32Array(w * h) };
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      out.up[x * h + (h - 1 - y)] = across[y * w + x];
-      if (y < h - 1) {
-        out.across[x * h + (h - 2 - y)] = up[y * w + x];
-        out.dots[x * h + (h - 2 - y)] = dots[y * w + x];
-        out.trust[x * h + (h - 2 - y)] = trust[y * w + x];
-      }
-    }
-  return out;
+  return count ? sum / count : 0;
 };
 
 // - - - Placing the pattern on the board - - -
@@ -785,125 +822,221 @@ const sums = (get: (line: number, i: number) => number, count: number, n: number
   };
 };
 
-type Place = { rule: Rule; turned: boolean; cols: number; rows: number; x: number; y: number; score: number; h: number[]; v: number[]; dots: number[][] | null };
+/** The pattern as seen: votes for each start, and for each cell from -1 (no dot) to 1 (dot). */
+type Seen = { h: number[]; v: number[]; dots: number[][] };
+type Place = { cols: number; rows: number; x: number; y: number; score: number; h: number[]; v: number[] };
 
-/** For each cell, from -1 (no dot) to 1 (dot). Null when the cells don't fall into two kinds. */
-const dotVotes = ({ w, dots, trust }: Edges, x: number, y: number, cols: number, rows: number): number[][] | null => {
-  if (Math.max(cols, rows) > MOST_LETTERED) return null;
-  const cells = Array.from({ length: rows }, (_, j) => Array.from({ length: cols }, (_, i) => dots[(y + j) * w + x + i]));
-  const sorted = cells.flat().sort((a, b) => a - b);
+/** The same pattern, turned a quarter clockwise. */
+const quarter = ({ h, v, dots }: Seen): Seen => {
+  const flip = v.length % 2 ? -1 : 1;
+  return {
+    h: v.toReversed(),
+    v: h.map((x) => x * flip),
+    dots: h.map((_, x) => v.map((_, i) => dots[v.length - 1 - i][x])),
+  };
+};
+
+/**
+ * Lines the grid up once more, on the stitches themselves. The first fit looks
+ * at patches several cells wide, so it can drift at the corners of a bent sheet.
+ */
+const refine = (p: Plane, { at, u, v }: Sheet, { x, y, cols, rows, h, v: starts }: Place): Sheet => {
+  const sample = sampler(p);
+  const PACE = 0.03;
+  const SIDE = 11;
+  const size = Math.max(cols, rows) / 2;
+  const u0 = u[0] + x;
+  const v0 = v[0] + y;
+  const terms = (a: number, b: number) =>
+    bendTerms(Math.max(-1.1, Math.min(1.1, (a - u0 - cols / 2) / size)), Math.max(-1.1, Math.min(1.1, (b - v0 - rows / 2) / size)));
+  /** How far each stitch is off its line, in cells, as a smooth function of the place. */
+  const offs = (across: boolean): number[] | null => {
+    const seen: { terms: number[]; off: number; depth: number }[] = [];
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= cols; i++) {
+        if (across ? i === cols || h[i] > 0 !== (j % 2 === 0) : j === rows || starts[j] > 0 !== (i % 2 === 0)) continue;
+        const cu = u0 + i + (across ? 0.5 : 0);
+        const cv = v0 + j + (across ? 0 : 0.5);
+        const [px, py] = at(cu, cv);
+        const a = at(cu - 0.5, cv), b = at(cu + 0.5, cv), e = at(cu, cv - 0.5), f = at(cu, cv + 0.5);
+        const right: Point = [b[0] - a[0], b[1] - a[1]];
+        const down: Point = [f[0] - e[0], f[1] - e[1]];
+        const [l, s] = across ? [right, down] : [down, right];
+        const line = Array.from({ length: 2 * SIDE + 1 }, (_, k) => {
+          const o = (k - SIDE) * PACE;
+          let sum = 0;
+          for (const t of [-0.24, -0.12, 0, 0.12, 0.24]) sum += sample(px + t * l[0] + o * s[0], py + t * l[1] + o * s[1]);
+          return sum / 5;
+        });
+        const paper = line.toSorted((c, d) => c - d)[Math.floor(line.length * 0.7)];
+        let low = 0;
+        for (let k = 1; k < line.length; k++) if (line[k] < line[low]) low = k;
+        const depth = paper - line[low];
+        // The middle of the thread, between where it is half as dark.
+        let sum = 0;
+        let weight = 1e-9;
+        for (const way of [-1, 1])
+          for (let k = way < 0 ? low : low + 1; k >= 0 && k < line.length && line[k] < paper - depth / 2; k += way) {
+            const m = paper - depth / 2 - line[k];
+            sum += m * (k - SIDE) * PACE;
+            weight += m;
+          }
+        seen.push({ terms: terms(cu, cv), off: sum / weight, depth });
+      }
+    const typical = seen.map((q) => q.depth).sort((a, b) => a - b)[Math.floor(seen.length / 2)];
+    const good = seen.filter((q) => q.depth > 0.35 * typical);
+    if (good.length < 2 * BENDS) return null;
+    let answer = new Array<number>(BENDS).fill(0);
+    for (let round = 0; round < 6; round++) {
+      const A = Array.from({ length: BENDS }, (_, i) => Array.from({ length: BENDS }, (_, j) => (i === j ? 0.05 : 0)));
+      const rhs = Array.from({ length: BENDS }, () => [0]);
+      for (const q of good) {
+        const miss = q.off - q.terms.reduce((sum, t, i) => sum + t * answer[i], 0);
+        const m = round ? 1 / (1 + (miss / 0.04) ** 2) : 1;
+        for (let i = 0; i < BENDS; i++) {
+          for (let j = 0; j < BENDS; j++) A[i][j] += m * q.terms[i] * q.terms[j];
+          rhs[i][0] += m * q.terms[i] * q.off;
+        }
+      }
+      const got = solve(A, rhs);
+      if (!got) return null;
+      answer = got.map((r) => r[0]);
+    }
+    return answer;
+  };
+  const du = offs(false);
+  const dv = offs(true);
+  if (!du || !dv) return { at, u, v };
+  return {
+    u, v,
+    at: (a, b) => {
+      const t = terms(a, b);
+      return at(a + t.reduce((sum, x, i) => sum + x * du[i], 0), b + t.reduce((sum, x, i) => sum + x * dv[i], 0));
+    },
+  };
+};
+
+/** Null when the cells don't fall into two kinds. */
+const dotVotes = ({ w, dots, rawAcross, rawUp }: Edges, { x, y, cols, rows, h, v }: Place): number[][] | null => {
+  // Every cell has one stitch above or below it, and one to its left or right.
+  // Glare fades dots and stitches alike, so those two tell how much a dot would show.
+  const cells = Array.from({ length: cols * rows }, (_, k) => {
+    const i = k % cols;
+    const j = Math.floor(k / cols);
+    const at = (y + j) * w + x + i;
+    const a = h[i] > 0 === (j % 2 === 0) ? at : at + w;
+    const b = v[j] > 0 === (i % 2 === 0) ? at : at + 1;
+    return { d: dots[at], raw: Math.min(rawAcross[a], rawUp[b]) };
+  });
+  const typical = cells.map((c) => c.raw).sort((a, b) => a - b)[Math.floor(cells.length / 2)];
+  const trust = cells.map((c) => Math.max(0.1, Math.min(1, (c.raw / typical - 0.25) * 2)));
+  const size = cells.map((c) => c.d / Math.max(0.08, Math.min(1.5, c.raw / typical)));
   // About half the cells have a dot. Split where the two groups are tightest.
-  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / Math.max(1, list.length);
-  let cut = mean(sorted);
+  const mean = (on: (d: number) => boolean) => {
+    let sum = 0;
+    let count = 1e-9;
+    size.forEach((d, i) => {
+      if (!on(d)) return;
+      sum += d * trust[i];
+      count += trust[i];
+    });
+    return sum / count;
+  };
+  let split = mean(() => true);
   let low = 0;
   let high = 0;
   for (let i = 0; i < 8; i++) {
-    low = mean(sorted.filter((d) => d <= cut));
-    high = mean(sorted.filter((d) => d > cut));
-    cut = (low + high) / 2;
+    low = mean((d) => d <= split);
+    high = mean((d) => d > split);
+    split = (low + high) / 2;
   }
   const half = (high - low) / 2;
   if (half < 0.003) return null;
-  return cells.map((row, j) => row.map((d, i) => Math.max(-1, Math.min(1, (d - cut) / half)) * trust[(y + j) * w + x + i]));
+  const votes = size.map((d, i) => Math.max(-1, Math.min(1, (d - split) / half)) * trust[i]);
+  return Array.from({ length: rows }, (_, j) => votes.slice(j * cols, (j + 1) * cols));
 };
 
+/** Most lines that glare may hide at one edge. */
+const HIDDEN = 3;
+/** Places tried at once, and only when nothing reads. */
+const FIRST = 8;
+const LATER = 72;
+
 /** Places worth trying, best first. */
-const places = (e: Edges, turned: boolean): Place[] => {
+const places = (e: Edges): Place[] => {
   const { w, h, across, up } = e;
-  const table = {
-    running: {
-      v: sums((y, x) => across[y * w + x], h, w),
-      h: sums((x, y) => up[y * w + x], w, h),
-    },
-    hito: {
-      h: sums((x, y) => across[y * w + x], w, h),
-      v: sums((y, x) => up[y * w + x], h, w),
-    },
+  const H = sums((x, y) => across[y * w + x], w, h);
+  const V = sums((y, x) => up[y * w + x], h, w);
+  const memo = new Map<number, number>();
+  // A line that hardly keeps the beat costs double, or the edge of the paper could pay for it.
+  const worth = (sum: number, length: number) => (sum - 0.5 * length) * (sum < 0.5 * length ? 2 : 1);
+  const scoreOf = ([x, y, cols, rows]: number[]) => {
+    if (x < 0 || y < 0 || cols < LEAST || rows < LEAST || x + cols + 1 > w || y + rows + 1 > h) return -Infinity;
+    const key = ((x * 400 + y) * 400 + cols) * 400 + rows;
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    let score = 0;
+    const down = y + rows + 1;
+    const right = x + cols + 1;
+    // A true line has stitches on every second edge and none between. Bare
+    // paper, glare and lettering have no such beat, so they cost.
+    for (let i = x; i < x + cols; i++) score += worth(Math.abs(H(i, y, down) - H(i, y + 1, down)), rows + 1);
+    for (let i = y; i < y + rows; i++) score += worth(Math.abs(V(i, x, right) - V(i, x + 1, right)), cols + 1);
+    memo.set(key, score);
+    return score;
   };
-  const out: Place[] = [];
-  for (const rule of ['running', 'hito'] as Rule[]) {
-    const { h: H, v: V } = table[rule];
-    // Edges on one line: one fewer than the lines it crosses for running, one more for hito.
-    const more = rule === 'running' ? -1 : 1;
-    const room = rule === 'running' ? 0 : 1;
-    const memo = new Map<number, number>();
-    const scoreOf = (x: number, y: number, cols: number, rows: number) => {
-      if (x < 0 || y < 0 || cols < LEAST || rows < LEAST || x + cols + room > w || y + rows + room > h) return -Infinity;
-      const key = ((x * 400 + y) * 400 + cols) * 400 + rows;
-      const known = memo.get(key);
-      if (known !== undefined) return known;
-      let score = 0;
-      const down = y + rows + more;
-      const right = x + cols + more;
-      // A true line has stitches on every second edge and none between. Bare
-      // paper, glare and lettering have no such beat, so they cost.
-      for (let i = x; i < x + cols; i++) score += Math.abs(H(i, y, down) - H(i, y + 1, down));
-      for (let i = y; i < y + rows; i++) score += Math.abs(V(i, x, right) - V(i, x + 1, right));
-      score -= 0.5 * (cols * (rows + more) + rows * (cols + more));
-      memo.set(key, score);
-      return score;
-    };
-    // Any size: slide one side at a time to where the edges agree best.
-    let best = [0, 0, 0, 0];
-    let top = -Infinity;
-    for (const part of [0.9, 0.6, 0.35]) {
-      const cols = Math.max(LEAST, Math.floor(w * part) - 1);
-      const rows = Math.max(LEAST, Math.floor(h * part) - 1);
-      let box = [Math.floor((w - cols - room) / 2), Math.floor((h - rows - room) / 2), cols, rows];
-      let now = scoreOf(box[0], box[1], box[2], box[3]);
-      for (let round = 0; round < 12; round++) {
-        const before = now;
-        for (let side = 0; side < 4; side++) {
-          const [x, y, c, r] = box;
-          for (let at = 0; at < (side % 2 ? h : w); at++) {
-            const next =
-              side === 0 ? [at, y, x + c - at, r] : side === 1 ? [x, at, c, y + r - at] : side === 2 ? [x, y, at, r] : [x, y, c, at];
-            const score = scoreOf(next[0], next[1], next[2], next[3]);
-            if (score > now) {
-              now = score;
-              box = next;
-            }
+  // Any size: slide one side at a time to where the edges agree best.
+  let best = [0, 0, 0, 0];
+  let top = -Infinity;
+  for (const part of [0.9, 0.6, 0.35]) {
+    const cols = Math.max(LEAST, Math.floor(w * part) - 1);
+    const rows = Math.max(LEAST, Math.floor(h * part) - 1);
+    let box = [Math.floor((w - cols - 1) / 2), Math.floor((h - rows - 1) / 2), cols, rows];
+    let now = scoreOf(box);
+    for (let round = 0; round < 12; round++) {
+      const before = now;
+      for (let side = 0; side < 4; side++) {
+        const [x, y, c, r] = box;
+        for (let at = 0; at < (side % 2 ? h : w); at++) {
+          const next = side === 0 ? [at, y, x + c - at, r] : side === 1 ? [x, at, c, y + r - at] : side === 2 ? [x, y, at, r] : [x, y, c, at];
+          const score = scoreOf(next);
+          if (score > now) {
+            now = score;
+            box = next;
           }
         }
-        if (now === before) break;
       }
-      if (now > top) {
-        top = now;
-        best = box;
-      }
+      if (now === before) break;
     }
-    if (top === -Infinity) continue;
-    // Close to that: every box one line bigger or smaller, and the sizes `mirror` and `open` use.
-    const [x, y, cols, rows] = best;
-    const boxes = new Map<string, number[]>();
-    const add = (box: number[]) => boxes.set(box.join(), box);
-    for (let a = -1; a <= 1; a++)
-      for (let b = -1; b <= 1; b++)
-        for (let c = -1; c <= 1; c++) for (let d = -1; d <= 1; d++) add([x + a, y + b, cols - a + c, rows - b + d]);
-    for (let step = 0; ; step++) {
-      const size = grid(step);
-      if (size.cols > cols + 6) break;
-      if (size.cols < cols - 6 || Math.abs(size.rows - rows) > 8) continue;
-      for (let a = -6; a <= 6; a++) for (let b = -8; b <= 8; b++) add([x + a, y + b, size.cols, size.rows]);
-    }
-    const ranked = [...boxes.values()]
-      .map((box) => ({ box, score: scoreOf(box[0], box[1], box[2], box[3]) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6);
-    for (const { box, score } of ranked) {
-      if (score === -Infinity) continue;
-      const [bx, by, c, r] = box;
-      const down = by + r + more;
-      const right = bx + c + more;
-      out.push({
-        dots: null,
-        rule, turned, cols: c, rows: r, x: bx, y: by, score,
-        h: Array.from({ length: c }, (_, i) => (H(bx + i, by, down) - H(bx + i, by + 1, down)) / (r + more)),
-        v: Array.from({ length: r }, (_, i) => (V(by + i, bx, right) - V(by + i, bx + 1, right)) / (c + more)),
-      });
+    if (now > top) {
+      top = now;
+      best = box;
     }
   }
-  return out;
+  if (top === -Infinity) return [];
+  // That box, and those a little bigger or smaller. Glare can hide whole lines at an edge.
+  const [x, y, cols, rows] = best;
+  const near: { box: number[]; score: number }[] = [];
+  for (let a = -1; a <= HIDDEN; a++)
+    for (let b = -1; b <= HIDDEN; b++)
+      for (let c = -1; c <= HIDDEN; c++)
+        for (let d = -1; d <= HIDDEN; d++) {
+          const box = [x - a, y - b, cols + a + c, rows + b + d];
+          near.push({ box, score: scoreOf(box) });
+        }
+  return near
+    .filter((q) => q.score > -Infinity)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, FIRST + LATER)
+    .map(({ box: [bx, by, c, r], score }) => {
+      const down = by + r + 1;
+      const right = bx + c + 1;
+      return {
+        cols: c, rows: r, x: bx, y: by, score,
+        h: Array.from({ length: c }, (_, i) => (H(bx + i, by, down) - H(bx + i, by + 1, down)) / (r + 1)),
+        v: Array.from({ length: r }, (_, i) => (V(by + i, bx, right) - V(by + i, bx + 1, right)) / (c + 1)),
+      };
+    });
 };
 
 /** Flip sets for the shakiest votes, likeliest first. The first is "flip nothing". */
@@ -921,128 +1054,141 @@ const flips = (votes: number[], most: number, sure = 0.3): number[][] => {
   return all.sort((a, b) => a.cost - b.cost).slice(0, most).map((f) => f.set);
 };
 
-type Budget = { tries: number; lettered: number };
+/** Tries left. One more try on a big board costs far more than on a small one. */
+type Budget = { tries: number; work: number };
+const EASY: Budget = { tries: 2000, work: 3e7 };
+const HARD: Budget = { tries: 2400, work: 1.5e7 };
 
-const decode = (place: Place, most: number, skip: number, budget: Budget): (Reading & { back: boolean }) | null => {
-  const { rule, cols, h, v } = place;
-  const half = Math.floor(cols / 2);
-  const pooled = Array.from({ length: half }, (_, i) => (h[i] + h[cols - 1 - i]) / 2);
-  const total = h.reduce((s, x) => s + Math.abs(x), 0) / 2;
-  const mirrored = cols % 2 === 0 && pooled.reduce((s, x) => s + Math.abs(x), 0) / (total + 1e-9) > 0.8;
-  for (const mirror of mirrored ? [true, false] : [false]) {
-    const votes = mirror ? [...pooled, ...v] : [...h, ...v];
-    const sets = flips(votes, most);
-    for (const set of skip && place.dots ? sets : sets.slice(skip)) {
+/** `hard`: also turn over the shakiest stitches and dots. `turns` counts quarters the photo must be turned. */
+const decode = (upright: Seen, hard: boolean, budget: Budget): { first: string; second: string; turns: number } | null => {
+  let seen = upright;
+  for (let turns = 0; turns < 4; turns++) {
+    if (turns) seen = quarter(seen);
+    const { h, v, dots } = seen;
+    const votes = [...h, ...v];
+    for (const set of hard ? flips(votes, 8) : [[]]) {
       const bits = votes.map((x) => x > 0);
       for (const i of set) bits[i] = !bits[i];
-      const H = mirror ? [...bits.slice(0, half), ...bits.slice(0, half).reverse()] : bits.slice(0, cols);
-      const V = bits.slice(mirror ? half : cols);
-      for (const back of [false, true]) {
-        if (budget.tries >= MAX_TRIES) return null;
-        budget.tries++;
-        // Upside down, the far end of a line comes first. With an odd count that swaps on and off.
-        const hs = back ? H.toReversed().map((b) => b !== (V.length % 2 === 1)) : H;
-        const vs = back ? V.toReversed().map((b) => b !== (H.length % 2 === 1)) : V;
-        if (place.dots && !mirror && budget.lettered < MAX_LETTERED_TRIES) {
-          const dots = back ? place.dots.toReversed().map((row) => row.toReversed()) : place.dots;
-          // On the second visit, also turn over the shakiest dots.
-          const flat = dots.flat();
-          const wide = dots[0].length;
-          for (const turn of skip && set.length === 0 ? flips(flat, 128, 0.7).slice(1) : skip ? [] : [[]]) {
-            budget.lettered++;
-            const votes = turn.length ? dots.map((row) => row.slice()) : dots;
-            for (const i of turn) votes[Math.floor(i / wide)][i % wide] = flat[i] > 0 ? -1 : 1;
-            const got = readLetters(hs, vs, votes, rule, DOTS_WRONG);
-            if (got) return { ...got, layout: 'lettered', back };
-          }
-        }
-        const got = unweave(hs, vs, rule);
-        if (got) return { ...got, back };
+      for (const turn of hard && !set.length ? flips(dots.flat(), 200, 0.7).slice(1) : [[]]) {
+        if (budget.tries <= 0 || budget.work <= 0) return null;
+        budget.tries--;
+        budget.work -= dots.length ** 2 * h.length ** 2 / 12;
+        const cells = turn.length ? dots.map((row) => row.slice()) : dots;
+        for (const i of turn) cells[Math.floor(i / h.length)][i % h.length] *= -1;
+        const got = readLetters(bits.slice(0, h.length), bits.slice(h.length), cells, 'hito', DOTS_WRONG);
+        if (got) return { ...got, turns };
       }
     }
   }
   return null;
 };
 
+type View = { q: Place; seen: Seen; quality: number; level: number; sheet: Sheet };
+
 /** Set by tests to see how far a photo got. */
-export type Trace = { seeds: number; tries: number; steps: string[] };
+export type Trace = { seeds: number; tries: number; steps: string[]; views?: Seen[] };
 
 /** Reads a print from a photo. Null when no print can be read; never a guess. */
 export const readPhoto = (photo: Photo, trace?: Trace): PhotoReading | null => {
   const levels = [load(photo)];
   while (Math.max(levels[levels.length - 1].w, levels[levels.length - 1].h) > 180) levels.push(halve(levels[levels.length - 1]));
   const thin = levels.map(lines);
-  // Take turns between the scales: each has its own clutter.
-  const lists = thin.map((p, i) => seedsIn(p, i));
-  const seeds: Seed[] = [];
-  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (i < l.length) seeds.push(l[i]);
-  if (trace) trace.seeds = seeds.length;
-  const budget: Budget = { tries: 0, lettered: 0 };
+  const easy = { ...EASY };
+  const hard = { ...HARD };
   const done: { level: number; grown: Grown }[] = [];
-  let looks = 0;
-  for (const seed of seeds) {
-    if (done.length >= MAX_GROWN || looks >= MAX_LOOKS || budget.tries >= MAX_TRIES) break;
-    // Skip spots an earlier attempt has already covered with cells of this size.
-    const cell = 1 / Math.hypot(...seed.fu);
-    const covered = done.some(({ level, grown }) => level === seed.level && Math.abs(Math.log(cell / grown.cell)) < 0.2 && grown.pins.some((q) => Math.hypot(q.x - seed.x, q.y - seed.y) < 24));
-    if (covered) continue;
-    looks++;
-    const grown = grow(thin[seed.level], seed);
-    if (!grown) {
-      trace?.steps.push(`L${String(seed.level)} ${seed.score.toFixed(0)}: no growth`);
-      continue;
-    }
-    done.push({ level: seed.level, grown });
-    // Line up again on a picture where one cell is at least 16 pixels, if there is one.
-    let fine = seed.level;
-    const scaleTo = (level: number) => levels[level].w / levels[seed.level].w;
-    while (fine > 0 && grown.cell * scaleTo(fine) < 16) fine--;
-    const sharp = fine === seed.level ? grown : (sharpen(thin[fine], grown, scaleTo(fine)) ?? { ...grown, fit: scaled(grown.fit, scaleTo(fine)) });
-    const boards = MEANINGS.map((meaning) => {
-      const sheet = sheetFor(sharp, meaning);
-      if (sheet.u[1] - sheet.u[0] < LEAST + MARGIN || sheet.v[1] - sheet.v[0] < LEAST + MARGIN) return null;
-      const edges = measure(levels[fine], sheet);
-      return { sheet, edges, beat: beat(edges) };
-    })
-      .filter((b) => b !== null)
+  // Most prints show at the coarser scales. The finest is slow, so it comes last.
+  for (const scales of [thin.slice(1).map((_, i) => i + 1), [0]]) {
+    const starts = scales
+      .flatMap((level) => seedsIn(thin[level], level))
+      .flatMap((seed) => {
+        const got = start(levels[seed.level], thin[seed.level], seed);
+        return got && got.beat > 0.4 ? [{ ...got, level: seed.level }] : [];
+      })
       .sort((a, b) => b.beat - a.beat);
-    trace?.steps.push(`L${String(seed.level)} ${seed.score.toFixed(0)}: ${String(grown.pins.length)} pins, beats ${boards.slice(0, 3).map((b) => b.beat.toFixed(2)).join(' ')}`);
-    for (const { sheet, edges, beat: clear } of boards.slice(0, 2)) {
-    if (clear < 0.36) break;
-    // The score runs from -1 (no beat at all) to 1 (every edge as it should be).
-    const quality = (q: Place) => q.score / (q.cols * q.rows);
-    const best = places(edges, false).sort((a, b) => b.score - a.score);
-    trace?.steps.push(`  ${String(edges.w)}x${String(edges.h)} ` + best.slice(0, 3).map((q) => `${q.rule} ${String(q.cols)}x${String(q.rows)} ${quality(q).toFixed(2)}`).join(', '));
-    if (!best.length || quality(best[0]) < CLEAR_BEAT) continue;
-    if (Math.max(best[0].cols, best[0].rows) <= MOST_LETTERED) {
-      const { x, y, cols, rows } = best[0];
-      findDots(levels[fine], sheet, edges, Math.max(0, x - 1), Math.max(0, y - 1), Math.min(edges.w, x + cols + 1), Math.min(edges.h, y + rows + 1));
-    }
-    const turned = quarter(edges);
-    const both = [...best, ...places(turned, true)].sort((a, b) => b.score - a.score);
-    for (const q of both) {
-      const less = q.rule === 'running' ? 1 : 0;
-      q.dots = dotVotes(q.turned ? turned : edges, q.x, q.y, q.cols - less, q.rows - less);
-    }
-    for (const [most, skip, count] of [[1, 0, 10], [48, 1, 2]])
-      for (const place of both.slice(0, count)) {
-        if (quality(place) < CLEAR_BEAT) continue;
-        const got = decode(place, most, skip, budget);
-        if (trace) trace.tries = budget.tries;
-        if (!got) continue;
-        // Corners, from the turned board back to the photo.
-        const [wide, tall] = place.rule === 'running' ? [place.cols - 1, place.rows - 1] : [place.cols, place.rows];
-        const { x, y } = place;
-        let corners = ([[x, y], [x + wide, y], [x + wide, y + tall], [x, y + tall]] as Point[]).map(([a, b]): Point => {
-          const [bx, by] = place.turned ? [b, edges.h - 1 - a] : [a, b];
-          const [px, py] = sheet.at(sheet.u[0] + bx, sheet.v[0] + by);
-          const k = photo.width / levels[fine].w;
-          return [(px + 0.5) * k - 0.5, (py + 0.5) * k - 0.5];
+    if (trace) trace.seeds += starts.length;
+    let looks = 0;
+    const boards: View[][] = [];
+    /** Reads one view, and finds its corners. */
+    const read = ({ q, seen, level, sheet }: View, turnOver: boolean): PhotoReading | null => {
+      const got = decode(seen, turnOver, turnOver ? hard : easy);
+      if (trace) trace.tries = EASY.tries - easy.tries + HARD.tries - hard.tries;
+      if (!got) return null;
+      // Turning the picture clockwise puts its bottom left corner first.
+      const corners = [[0, 0], [q.cols, 0], [q.cols, q.rows], [0, q.rows]].map(([a, b]): Point => {
+        const [px, py] = sheet.at(sheet.u[0] + q.x + a, sheet.v[0] + q.y + b);
+        const k = photo.width / levels[level].w;
+        return [(px + 0.5) * k - 0.5, (py + 0.5) * k - 0.5];
+      });
+      const at = (i: number) => corners[(i + 4 - got.turns) % 4];
+      return { first: got.first, second: got.second, corners: [at(0), at(1), at(2), at(3)] };
+    };
+    for (const { fit, level, beat: first } of starts) {
+      if (looks >= MAX_GROWN || easy.tries <= 0 || easy.work <= 0) break;
+      // Skip spots an earlier attempt has already covered with cells of this size.
+      const at = fit.at(0, 0);
+      const [du, dv] = slopes(fit, 0, 0);
+      const cell = Math.sqrt(Math.abs(du[0] * dv[1] - du[1] * dv[0]));
+      const covered = done.some(({ level: other, grown }) => {
+        const k = levels[level].w / levels[other].w;
+        return grown.pins.some((q) => {
+          if (Math.hypot(q.x * k - at[0], q.y * k - at[1]) > 2 * cell) return false;
+          const [su, sv] = slopes(grown.fit, q.u, q.v);
+          return Math.abs(Math.log(cell / (k * Math.sqrt(Math.abs(su[0] * sv[1] - su[1] * sv[0]))))) < 0.2;
         });
-        if (got.back) corners = [...corners.slice(2), ...corners.slice(0, 2)];
-        return { first: got.first, second: got.second, rule: place.rule, layout: got.layout, corners: corners as PhotoReading['corners'] };
+      });
+      if (covered) continue;
+      looks++;
+      const grown = grow(levels[level], thin[level], fit);
+      if (!grown) {
+        trace?.steps.push(`L${String(level)} ${first.toFixed(2)}: no growth`);
+        continue;
       }
+      done.push({ level, grown });
+      // Line up again on a picture where one cell is at least 16 pixels, if there is one.
+      let fine = level;
+      const scaleTo = (to: number) => levels[to].w / levels[level].w;
+      while (fine > 0 && grown.cell * scaleTo(fine) < 16) fine--;
+      const sharp = fine === level ? grown : (sharpen(thin[fine], grown, scaleTo(fine)) ?? { ...grown, fit: scaled(grown.fit, scaleTo(fine)) });
+      let sheet = sheetFor(sharp);
+      const sides = [sheet.u[1] - sheet.u[0], sheet.v[1] - sheet.v[0]];
+      if (Math.min(...sides) < LEAST + MARGIN || Math.max(...sides) > 2 * MOST_LINES) continue;
+      let edges = measure(levels[fine], sheet);
+      const clear = beat(edges);
+      trace?.steps.push(`L${String(level)} ${first.toFixed(2)}: ${String(grown.pins.length)} pins, cell ${(sharp.cell * photo.width / levels[fine].w).toFixed(0)}, beat ${clear.toFixed(2)}`);
+      if (clear < 0.36) continue;
+      // The score runs from -1 (no beat at all) to 1 (every edge as it should be).
+      const quality = (q: Place) => q.score / (q.cols * q.rows);
+      const placed = () => places(edges).filter((q) => quality(q) >= CLEAR_BEAT && Math.max(q.cols, q.rows) <= MOST_LINES);
+      let found = placed();
+      for (let round = 0; round < 2 && found.length; round++) {
+        sheet = refine(levels[fine], sheet, found[0]);
+        edges = measure(levels[fine], sheet);
+        found = placed();
+      }
+      if (!found.length) continue;
+      const { x, y, cols, rows } = found[0];
+      findDots(levels[fine], sheet, edges, Math.max(0, x - HIDDEN), Math.max(0, y - HIDDEN), Math.min(edges.w - 1, x + cols + HIDDEN), Math.min(edges.h - 1, y + rows + HIDDEN));
+      const seenHere = found.flatMap((q) => {
+        const dots = dotVotes(edges, q);
+        return dots ? [{ q, seen: { h: q.h, v: q.v, dots }, quality: quality(q), level: fine, sheet }] : [];
+      });
+      trace?.steps.push(`  ${String(edges.w)}x${String(edges.h)} ` + seenHere.slice(0, 4).map(({ q }) => `${String(q.cols)}x${String(q.rows)} ${quality(q).toFixed(2)} weak ${String([...q.h, ...q.v].filter((a) => Math.abs(a) < 0.3).length)}`).join(', '));
+      if (trace) trace.views = [...(trace.views ?? []), ...seenHere.map((view) => view.seen)];
+      for (const view of seenHere.slice(0, FIRST)) {
+        const got = read(view, false);
+        if (got) return got;
+      }
+      if (seenHere.length && seenHere[0].quality > 0.4) boards.push(seenHere);
     }
+    // Nothing read at once. Go back to the clearest boards. First allow for hidden
+    // lines, then turn over what was least sure.
+    boards.sort((a, b) => b[0].q.score - a[0].q.score);
+    for (const turnOver of [false, true])
+      for (const board of boards.slice(0, 3))
+        for (const view of turnOver ? board.slice(0, 2) : board.slice(FIRST)) {
+          const got = read(view, turnOver);
+          if (got) return got;
+        }
   }
   return null;
 };

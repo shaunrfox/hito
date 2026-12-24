@@ -1,20 +1,18 @@
 // Makes believable phone photos of a finished print, to test the photo reader.
 // These are simulated. They do not replace photos of real prints.
 //
-// The page is drawn at a real size, then put through: a camera in 3D, lens bend,
-// a slightly curled sheet, uneven light, a shadow, glare, white balance, blur,
-// sensor noise and JPEG. Everything follows from the seed.
-import { cellsOf, cloth, hasStitch, weave } from '../src/codec/weave.ts';
-import { COLOURWAYS, lookFor, STYLES } from '../src/look/look.ts';
+// The print is the real print file, as pixels. It goes through: a camera in 3D,
+// lens bend, a slightly curled sheet, uneven light, a shadow, glare, white
+// balance, blur, sensor noise and JPEG. Everything follows from the seed.
+import { artOptions, SHOP_SIZES, sizesOffered } from '../shop/order.ts';
+import { tidyName } from '../src/codec/names.ts';
+import { STYLES } from '../src/look/look.ts';
+import { makeArt } from '../src/print/art.ts';
+import { toPdf } from '../src/print/pdf.ts';
+import { isHeldOut, loadCorpus } from './corpus.mjs';
+import { letter, rasterize } from './print-file.mjs';
 
 export const LEVELS = ['easy', 'normal', 'hard'];
-/** Paper sizes in mm. */
-export const PAGES = { '5x7': [127, 178], '8x10': [203, 254], '11x14': [279, 356] };
-
-const NAMES = ('Olivia Noah Liam Emma Sam Tim Tom Dan Kim Li Bo Ada Max Zoë José Ángel Marie-Hélène Christopher Alexandria ' +
-  'Priya Arjun Fatima Omar Yuki Haruto Søren Łukasz Żaneta Дмитрий Анна محمد 陳 さくら 민준 Siobhán Nguyễn Kwame Aaliyah ' +
-  'Bartholomew Jo Al Ed Isabella Theodore Charlotte Benjamin Guadalupe Xiomara Wren Kit Bea Ravi Ingrid Thor Mateo Lucía').split(' ');
-const LAST = 'Fox Smith Garcia Montgomery Wellington Okafor Nakamura Lindqvist O’Neil Patel Kowalski Fernández Li Ng Abernathy'.split(' ');
 
 export const random = (seed) => {
   let a = (seed * 0x9e3779b1) ^ 0x5bd1e995;
@@ -32,15 +30,36 @@ export const random = (seed) => {
   });
 };
 
-/** Names of all lengths. One in five is made of random letters, so nothing can be learned from the list. */
-const someName = (r) => {
-  if (r.yes(0.2)) {
-    const n = 2 + Math.floor(r() * 9);
-    let s = '';
-    for (let i = 0; i < n; i++) s += r.pick([...'abcdefghijklmnopqrstuvwxyz']);
-    return s[0].toUpperCase() + s.slice(1);
-  }
-  return r.yes(0.2) ? `${r.pick(NAMES)} ${r.pick(LAST)}` : r.pick(NAMES);
+/**
+ * Real name pairs. `set` is 'tune' or 'final'. They share no name: 'final' has
+ * only the names that the letter model never saw either.
+ */
+export const namesFrom = (dir) => {
+  const { first, last } = loadCorpus(dir);
+  const split = (map) => {
+    const out = { tune: new Map(), final: new Map() };
+    for (const [key, names] of map) for (const name of names) {
+      if (tidyName(name) !== name || Array.from(name).length > 40) continue;
+      const to = out[isHeldOut(name) ? 'final' : 'tune'];
+      if (!to.has(key)) to.set(key, []);
+      to.get(key).push(name);
+    }
+    return out;
+  };
+  return { first: split(first), last: split(last) };
+};
+const somePair = (r, names, set) => {
+  const firsts = names.first[set], lasts = names.last[set];
+  // Half the pairs are English, half from any other language. One in ten has a surname on both.
+  const pick = () => (r.yes(0.5) ? 'en' : r.pick([...firsts.keys()]));
+  const key = pick(), other = r.yes(0.85) ? key : pick(), full = r.yes(0.1);
+  const one = (k) => {
+    const list = firsts.get(k), a = r.pick(list);
+    if (!full || !lasts.has(k)) return a;
+    const both = `${a} ${r.pick(lasts.get(k))}`;
+    return Array.from(both).length <= 40 ? both : a;
+  };
+  return { first: one(key), second: one(other), locale: key === other ? key : `${key} ${other}` };
 };
 
 // - - - 3 x 3 matrices for the camera - - -
@@ -96,21 +115,14 @@ const background = (r) => {
   };
 };
 
-/** Every choice for one photo. `options` overrides any of them. */
-export const plan = (seed, level = 'normal', options = {}) => {
-  const r = random(seed * 3 + LEVELS.indexOf(level));
-  const v = { easy: 0, normal: 1, hard: 2 }[level];
-  const by = (...list) => list[v];
-  const page = r.pick(Object.keys(PAGES));
-  const sign = () => (r.yes(0.5) ? 1 : -1);
-  const shape = {
-    seed, level, first: someName(r), second: someName(r),
-    rule: r.pick(['running', 'hito']), layout: r.pick(['mirror', 'open']), page,
-    look: { tint: r.yes(0.7), colours: r.pick(COLOURWAYS) },
-    megapixels: r.pick([2, 2, 3, 3, 3, 3, 3, 12]),
-    fill: r.in(...by([0.6, 0.95], [0.4, 0.9], [0.3, 0.85])),
-    tilt: r.in(0, by(10, 25, 40)), tiltWay: r.in(0, 360),
-    turn: by(0, r.pick([0, 0, 0, 90, 180, 270]), r.pick([0, 0, 90, 180, 270])) + r.in(-1, 1) * by(4, 12, 40),
+/** Every choice for one photo but the names. The ranges are the claim: change them and the numbers mean something else. */
+const settings = (r, level) => {
+  const by = (...list) => list[LEVELS.indexOf(level)];
+  return {
+    megapixels: r.yes(0.04) ? 12 : 3, // phones save 12, but the reader shrinks it to 3 first, so most start there
+    fill: r.in(...by([0.6, 0.95], [0.4, 0.9], [0.2, 0.85])), // share of the photo the paper covers, unless it would be cut off
+    tilt: r.in(0, by(10, 25, 40)), tiltWay: r.in(0, 360), // degrees
+    turn: r.pick([0, 0, 90, 180, 270]) + r.in(-1, 1) * by(4, 12, 45),
     lens: r.in(-1, 1) * by(0.002, 0.008, 0.015), curl: r.in(-1, 1) * by(0, 0.8, 2) / 100,
     light: r.in(0, by(0.15, 0.4, 0.65)), lightWay: r.in(0, 360), exposure: r.in(...by([0.8, 1], [0.6, 1.05], [0.4, 1.15])),
     warmth: r.in(-1, 1) * by(0.08, 0.2, 0.32), warmthSlope: r.in(-1, 1) * by(0.02, 0.1, 0.2),
@@ -119,11 +131,27 @@ export const plan = (seed, level = 'normal', options = {}) => {
     blur: r.in(...by([0.3, 0.8], [0.4, 1.4], [0.8, 2.4])), shake: r.yes(by(0, 0.2, 0.4)) ? r.in(1, by(1, 3, 5)) : 0, shakeWay: r.in(0, 180),
     noise: r.in(...by([0.003, 0.008], [0.006, 0.02], [0.012, 0.045])), quality: Math.round(r.in(...by([85, 96], [60, 92], [38, 80]))),
     frame: r.yes(by(0.3, 0.5, 0.5)) ? r.pick(['black', 'wood', 'white', 'mat']) : null, clutter: by(0, 5, 12),
-    style: r.pick(STYLES).key, // only prints in Hito's own rule have styles
   };
-  const all = { ...shape, ...options };
-  if (all.rule !== 'hito' || all.layout !== 'lettered') all.style = 'plain';
-  return { ...all, look: { ...lookFor(all.rule, all.style), ...all.look } };
+};
+
+/** One photo's whole plan. `options` overrides any part. */
+export const plan = (seed, level, set, names, options = {}) => {
+  const r = random(seed * 3 + LEVELS.indexOf(level) + (set === 'final' ? 5e8 : 0));
+  const style = options.style ?? r.pick(STYLES).key, size = options.size ?? r.pick(SHOP_SIZES);
+  let pair = somePair(r, names, set);
+  while (!sizesOffered({ ...pair, style, size }).includes(size)) pair = somePair(r, names, set);
+  return { seed, level, set, ...pair, style, size, ...settings(r, level), ...options };
+};
+
+/** The finished print as the lab gets it, as pixels, and where the pattern is, in mm. `look` changes it for tests. */
+export const sheetFor = async ({ first, second, style, size, look, megapixels = 3 }) => {
+  const names = await letter(first, second, { layout: 'lettered', rule: 'hito' });
+  const art = makeArt({ ...artOptions({ first, second, style, size }), look, names });
+  if (art.problems.length) throw new Error(art.problems.join(' '));
+  const mm = 25.4, { x, y, cell, cols, rows } = art.pattern;
+  const ppm = rasterize(toPdf(art), art, megapixels > 6 ? 300 : 200, 'ppm');
+  const [head, w, h] = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.subarray(0, 40).toString('latin1'));
+  return { data: ppm.subarray(head.length), width: Number(w), height: Number(h), pageW: art.width * mm, pageH: art.height * mm, left: x * mm, top: y * mm, cell: cell * mm, cols, rows };
 };
 
 const blurRow = (src, dst, n, count, gap, step, kernel) => {
@@ -182,69 +210,13 @@ export const jpegLoss = (data, w, h, quality) => {
   }
 };
 
-/**
- * Takes the photo. Returns pixels, plus the truth. `sheet` is a finished print
- * as pixels: { data, width, height }, 3 bytes each, and where things are in mm:
- * { pageW, pageH, left, top, cell }. Without it the page is drawn here, to the
- * same measures. That is quicker, but only right for `mirror` and `open`.
- */
-export const photograph = (p, sheet = null) => {
+/** Takes the photo of a sheet from `sheetFor`. Returns pixels, plus the truth. */
+export const photograph = (p, sheet) => {
   const r = random(p.seed * 7919 + 17);
-  const w = weave(p.first, p.second, p.layout, p.rule);
-  const { cols, rows } = cellsOf(w);
-  // Placed as src/print/art.ts places it: the same margins, room for a caption, sideways if that is bigger.
-  const lettered = p.layout === 'lettered', look = p.look;
-  const over = p.rule === 'running' && look.edge === 'selvedge' ? 0.5 : 0, pad = over || look.thread / 2;
-  const wide = cols + 2 * pad, high = rows + 2 * pad;
-  let [pageW, pageH, cell, em] = (lettered ? [0, 1] : [0]).map((side) => {
-    const [w, h] = side ? PAGES[p.page].toReversed() : PAGES[p.page];
-    const short = Math.min(w, h), m = short * (lettered ? 0.115 : 0.12), e = short * 0.026;
-    return [w, h, Math.min((w - 2 * m) / wide, (h - 2 * m - (lettered ? 0 : e * 4.96)) / high), e];
-  }).reduce((a, b) => (b[2] > a[2] ? b : a));
-  let left = (pageW - cols * cell) / 2, top = (pageH - rows * cell - (lettered ? 0 : em * 3.3)) / 2;
-  if (sheet) ({ pageW, pageH, left, top, cell } = sheet);
-  else if (lettered) throw new Error('A lettered print needs its finished sheet: use --file.');
-  const thread = hex(look.colours.thread), tint = hex(look.colours.tint), ink = hex(look.colours.ink), half = look.thread / 2;
-  const cut = look.gap / 2 + (look.cap === 'round' && look.gap > 0 ? half : 0);
-  // Stitches and tinted cells, with one more line all around for the cut edge.
-  const stride = cols + 3;
-  const on = [true, false].map((across) => {
-    const m = new Uint8Array(stride * (rows + 3));
-    for (let y = over ? -1 : 0; y <= rows; y++) for (let x = over ? -1 : 0; x <= cols; x++) {
-      if (across ? y < 0 || (!over && x === cols) : x < 0 || (!over && y === rows)) continue;
-      if (hasStitch(w, x, y, across)) m[(y + 1) * stride + x + 1] = 1;
-    }
-    return m;
-  });
-  const inner = look.tint ? cloth(w) : null, tinted = inner && new Uint8Array(stride * (rows + 3));
-  if (inner) for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) tinted[(y + 1) * stride + x + 1] = inner[y][x] ? 1 : 0;
-  if (inner && over) {
-    for (let y = 0; y < rows; y++) for (const [x, from, line] of [[-1, 0, 0], [cols, cols - 1, cols]]) tinted[(y + 1) * stride + x + 1] = inner[y][from] !== hasStitch(w, line, y, false) ? 1 : 0;
-    for (let x = -1; x <= cols; x++) for (const [y, from, line] of [[-1, 0, 0], [rows, rows - 1, rows]]) tinted[(y + 1) * stride + x + 1] = (tinted[(from + 1) * stride + x + 1] === 1) !== hasStitch(w, x, line, true) ? 1 : 0;
-  }
-  // The names: letter-like strokes, the same for the same letter. The reader must not need them.
-  const SIX = [[0, 0, 0, 1], [1, 0, 1, 1], [0, 0, 1, 0], [0, 1, 1, 1], [0, 0.5, 1, 0.5], [0.5, 0, 0.5, 1], [0, 0, 1, 1], [0, 1, 1, 0], [0, 0, 0.5, 1], [0.5, 1, 1, 0]];
-  const strokes = [], letter = (text, x, y, size) => { // x is the middle, y the baseline
-    const wide = size * 0.48, tall = size * 0.66;
-    if (text === '·') { strokes.push([x, y - tall / 2, x, y - tall / 2]); return; }
-    let code = 7; for (const ch of text) code = Math.imul(code ^ ch.codePointAt(0), 0x9e3779b1) >>> 0;
-    for (let k = 0; k < 3; k++) { const [x0, y0, x1, y1] = SIX[(code >>> (k * 8 + 3)) % 10]; strokes.push([x + (x0 - 0.5) * wide, y - y0 * tall, x + (x1 - 0.5) * wide, y - y1 * tall]); }
-  };
-  let size = em;
-  if (!sheet) {
-    const text = [...p.first, ' ', '&', ' ', ...p.second];
-    size = Math.min(em, (pageW * 0.76) / text.length / 0.6);
-    text.forEach((ch, i) => { if (ch !== ' ') letter(ch, pageW / 2 + (i - (text.length - 1) / 2) * size * 0.6, top + (rows + pad) * cell + em * 3.26, size); });
-  }
-  const pen = size * 0.05, marks = new Map(), slot = (x, y) => Math.floor(y / size) * 4096 + Math.floor(x / size);
-  for (const m of strokes) {
-    const keys = new Set();
-    for (let y = Math.min(m[1], m[3]) - pen; y <= Math.max(m[1], m[3]) + pen + size; y += size) for (let x = Math.min(m[0], m[2]) - pen; x <= Math.max(m[0], m[2]) + pen + size; x += size) keys.add(slot(x, y));
-    for (const k of keys) marks.set(k, [...(marks.get(k) ?? []), m]);
-  }
+  const { pageW, pageH, left, top, cell, cols, rows } = sheet;
 
   // Camera.
-  const shape = 4 / 3, tall = p.megapixels ? r.yes(0.75) : true;
+  const shape = 4 / 3, tall = r.yes(0.75);
   const long = Math.round(Math.sqrt(p.megapixels * 1e6 * shape)), short = Math.round(long / shape);
   const W = tall ? short : long, H = tall ? long : short;
   const f = long * 0.75, t = rad(p.tilt), a = rad(p.tiltWay), z = rad(p.turn);
@@ -271,16 +243,15 @@ export const photograph = (p, sheet = null) => {
   const M = view(far, ...slack), back = inv(M);
 
   // Smaller copies of the finished print, so far away parts stay smooth.
-  const copies = [];
-  if (sheet) {
-    copies.push({ w: sheet.width, h: sheet.height, d: Float32Array.from(sheet.data, (v) => toLinear[v]) });
-    while (copies.at(-1).w > 200) {
-      const a = copies.at(-1), w = a.w >> 1, h = a.h >> 1, d = new Float32Array(w * h * 3);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let j = 0; j < 3; j++) {
-        const i = (2 * y * a.w + 2 * x) * 3 + j; d[(y * w + x) * 3 + j] = (a.d[i] + a.d[i + 3] + a.d[i + a.w * 3] + a.d[i + a.w * 3 + 3]) / 4;
-      }
-      copies.push({ w, h, d });
+  const full = new Float32Array(sheet.width * sheet.height * 3);
+  for (let i = 0; i < full.length; i++) full[i] = toLinear[sheet.data[i]];
+  const copies = [{ w: sheet.width, h: sheet.height, d: full }];
+  while (copies.at(-1).w > 200) {
+    const a = copies.at(-1), w = a.w >> 1, h = a.h >> 1, d = new Float32Array(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let j = 0; j < 3; j++) {
+      const i = (2 * y * a.w + 2 * x) * 3 + j; d[(y * w + x) * 3 + j] = (a.d[i] + a.d[i + 3] + a.d[i + a.w * 3] + a.d[i + a.w * 3 + 3]) / 4;
     }
+    copies.push({ w, h, d });
   }
   const bg = background(r), n = smoothNoise(r);
   const boxes = Array.from({ length: p.clutter }, () => {
@@ -306,43 +277,10 @@ export const photograph = (p, sheet = null) => {
     if (X >= 0 && Y >= 0 && X <= pageW && Y <= pageH) {
       if (p.curl) { const s = Math.sin((Math.PI * Y) / pageH) * p.curl * pageW; X += s * 0.6; Y += s * Math.sin((Math.PI * X) / pageW); lit = 1 + p.curl * 5 * Math.cos((Math.PI * Y) / pageH); }
       c[0] = paperTone[0]; c[1] = paperTone[1]; c[2] = paperTone[2];
-      const gx = (X - left) / cell, gy = (Y - top) / cell, soft = Math.max(1e-6, foot / cell);
-      if (sheet) {
-        const wide = (2 * foot * sheet.width) / pageW, { w: sw, h: sh, d } = copies[Math.max(0, Math.min(copies.length - 1, Math.floor(Math.log2(wide) + 0.3)))];
-        const u = Math.max(0, Math.min(sw - 1.001, (X / pageW) * sw - 0.5)), v = Math.max(0, Math.min(sh - 1.001, (Y / pageH) * sh - 0.5));
-        const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0, i = (y0 * sw + x0) * 3, k = sw * 3;
-        for (let j = 0; j < 3; j++) c[j] = paperTone[j] * ((d[i + j] * (1 - fx) + d[i + 3 + j] * fx) * (1 - fy) + (d[i + k + j] * (1 - fx) + d[i + k + 3 + j] * fx) * fy);
-      } else if (gx > -pad && gy > -pad && gx < cols + pad && gy < rows + pad) {
-        const cxi = Math.floor(gx), cyi = Math.floor(gy);
-        if (tinted && tinted[(cyi + 1) * stride + cxi + 1]) for (let j = 0; j < 3; j++) c[j] *= tint[j];
-        // Nearest threads: the ones around the nearest grid point.
-        const nx = Math.round(gx), ny = Math.round(gy), dx = gx - nx, dy = gy - ny;
-        let near2 = 9;
-        const test = (x, y, k, u, v) => { // u along, v off the stitch
-          if (x < -1 || y < -1 || x > cols || y > rows || !on[k][(y + 1) * stride + x + 1]) return;
-          const e = u < cut ? cut - u : u > 1 - cut ? u - 1 + cut : 0;
-          if (e > 0 && look.cap === 'butt') return;
-          const q = e * e + v * v; if (q < near2) near2 = q;
-        };
-        test(nx, ny, 0, dx, dy); test(nx - 1, ny, 0, dx + 1, dy);
-        test(nx, ny, 1, dy, dx); test(nx, ny - 1, 1, dy + 1, dx);
-        if (near2 < 9) {
-          // Coverage of the pixel by the thread.
-          const d = Math.sqrt(near2), cover = Math.max(0, Math.min(1, (Math.min(half, d + soft) - Math.max(-half, d - soft)) / (2 * soft)));
-          for (let j = 0; j < 3; j++) c[j] += (paperTone[j] * thread[j] - c[j]) * cover;
-        }
-      } else {
-        const list = marks.get(slot(X, Y));
-        if (list) {
-          let near2 = 1e9;
-          for (const [x0, y0, x1, y1] of list) {
-            const ux = x1 - x0, uy = y1 - y0, s = Math.max(0, Math.min(1, ((X - x0) * ux + (Y - y0) * uy) / (ux * ux + uy * uy + 1e-9)));
-            near2 = Math.min(near2, (X - x0 - s * ux) ** 2 + (Y - y0 - s * uy) ** 2);
-          }
-          const cover = Math.max(0, Math.min(1, (pen - Math.sqrt(near2)) / (2 * foot) + 0.5));
-          for (let j = 0; j < 3; j++) c[j] += (paperTone[j] * ink[j] - c[j]) * cover;
-        }
-      }
+      const wide = (2 * foot * sheet.width) / pageW, { w: sw, h: sh, d } = copies[Math.max(0, Math.min(copies.length - 1, Math.floor(Math.log2(wide) + 0.3)))];
+      const u = Math.max(0, Math.min(sw - 1.001, (X / pageW) * sw - 0.5)), v = Math.max(0, Math.min(sh - 1.001, (Y / pageH) * sh - 0.5));
+      const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0, i = (y0 * sw + x0) * 3, k = sw * 3;
+      for (let j = 0; j < 3; j++) c[j] = paperTone[j] * ((d[i + j] * (1 - fx) + d[i + 3 + j] * fx) * (1 - fy) + (d[i + k + j] * (1 - fx) + d[i + k + 3 + j] * fx) * fy);
     } else {
       const out = Math.max(-X, X - pageW, -Y, Y - pageH);
       if (frame && out < frame.mat) { c[0] = 0.86; c[1] = 0.85; c[2] = 0.82; if (out < 0.8) lit = 0.75; }
@@ -404,5 +342,5 @@ export const photograph = (p, sheet = null) => {
     return [cx + ex, cy + ey];
   });
   const side = Math.min(...corners.map(([x, y], i) => { const [u, v] = corners[(i + 1) % 4]; return Math.hypot(u - x, v - y) / (i % 2 ? rows : cols); }));
-  return { photo: { data: out, width: W, height: H }, truth: { first: p.first, second: p.second, rule: p.rule, layout: p.layout, cols, rows, cell, corners, pixelsPerCell: side, background: bg.kind } };
+  return { photo: { data: out, width: W, height: H }, truth: { cols, rows, cell, corners, pixelsPerCell: side, background: bg.kind } };
 };
