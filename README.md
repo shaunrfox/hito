@@ -35,6 +35,20 @@ npm run dev
 
 Build with `npm run build`. The output is a static site in `dist/`.
 
+## Files for a print lab
+
+```sh
+node tools/print-file.mjs Olivia Noah --size 8x10 --out prints
+```
+
+This writes two files at the exact paper size: a 300 dpi PNG to send to the lab, and a vector PDF. It reads the names back from the picture's pixels first, and writes nothing if they do not match. It needs `pdftoppm` (poppler-utils). Run it with `--help` for the sizes, layouts, colors, bleed, and JPEG.
+
+- The PNG and JPEG carry an sRGB color profile. A lab that prints in Adobe RGB converts from it.
+- Names print as outlines, in any script the fonts below cover, so the lab needs no fonts. A letter that no font has stops the print and is named in the message.
+- A print with cells under 1.5 mm is refused. `sizesFor` in `src/print/art.ts` tells which sizes fit two names.
+
+In a browser, `src/print/` does the same up to the SVG and the PDF. `makeLetterer(fromUrl(base))` fetches fonts from `base`, a copy of `node_modules/@fontsource-variable`.
+
 ## Deploy
 
 GitHub Pages serves the `gh-pages` branch at https://shaunfox.com/hito/. The build uses the base path `/hito/`.
@@ -50,4 +64,6 @@ cd - && git worktree remove /tmp/hito-pages
 
 ## Stack
 
-Vite, React, TypeScript, and [Panda CSS](https://panda-css.com/), with [`@okshaun/components`](https://www.npmjs.com/package/@okshaun/components). The print preview uses its `PrintPreview` and `PrintPage` components.
+Vite, React, and TypeScript, with plain CSS. The print preview is in `src/print/Preview.tsx`.
+
+For lab files: [HarfBuzz](https://github.com/harfbuzz/harfbuzzjs), [bidi-js](https://github.com/lojjic/bidi-js), and [woff2-encoder](https://github.com/itskyedo/woff2-encoder), all MIT. The fonts are Source Code Pro, Source Sans 3, Noto Sans, and Noto Emoji, all under the [SIL Open Font License 1.1](https://openfontlicense.org), which allows selling prints made with them. If the site serves the font files, it must serve their license files too.

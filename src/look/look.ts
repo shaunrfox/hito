@@ -57,6 +57,10 @@ export const LOOK: Look = {
   tint: true,
 };
 
+/** Hito's own rule keeps the first Hito's thinner, unbroken lines. */
+export const lookFor = (rule: Weave['rule']): Look =>
+  rule === 'hito' ? { ...LOOK, gap: 0, thread: 0.14 } : LOOK;
+
 export type Drawing = {
   /** The box that holds everything, in cells. Use as the SVG viewBox. */
   x: number;

@@ -1,4 +1,4 @@
-import { type PageSize, pageSizes } from '@okshaun/components';
+import { type PageSize, pageSizes, turned } from './print/sizes';
 
 export type CardSizeKey = 'postcard' | 'card5x7';
 export type Orientation = 'portrait' | 'landscape';
@@ -25,13 +25,8 @@ const FRAME = 2 * 26 + 2 * 24 + 2;
 const PX_PER_IN = 96;
 
 /** Card width and height in inches, turned to the orientation. */
-export const cardInches = (size: PageSize, orientation: Orientation) => {
-  const long = Math.max(size.width, size.height);
-  const short = Math.min(size.width, size.height);
-  return orientation === 'landscape'
-    ? { width: long, height: short }
-    : { width: short, height: long };
-};
+export const cardInches = (size: PageSize, orientation: Orientation) =>
+  turned(size, orientation);
 
 /** How many letters fit across and down at the smallest scale. */
 export const capacity = (

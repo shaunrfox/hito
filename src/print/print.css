@@ -1,0 +1,39 @@
+/*
+ * Paper on a backdrop. Every selector is wrapped in :where(), so any class the
+ * app passes in wins, whatever order the files load in.
+ */
+
+:where(.preview) {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 48px;
+  background: #eee;
+}
+
+/* Takes the size the paper has on screen. Auto margins centre it, and unlike
+   centred flex items it never gets cut off at the top when it overflows. */
+:where(.preview-page) {
+  position: relative;
+  flex: none;
+  margin: auto;
+  background: #fff;
+}
+
+/* The page at its real size in inches, drawn smaller from the top left. */
+:where(.preview-sheet) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+:where(.preview-margins) {
+  position: absolute;
+  border: 1px dashed #0090cb;
+  pointer-events: none;
+}

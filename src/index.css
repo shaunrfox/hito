@@ -14,15 +14,32 @@
   --ground: #fffdf3;
 }
 
+/* Browser defaults the app does without. */
+
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+svg {
+  display: block;
 }
 
 html {
   font-family: 'Source Sans 3 Variable', 'Source Sans 3', Verdana, Helvetica, Arial, sans-serif;
   font-size: 10px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   color: #111;
   width: 100%;
   height: 100%;
@@ -528,6 +545,21 @@ body {
 .notice.visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* On a phone the panel takes two rows, so the card and the note keep clear of it. */
+@media (max-width: 640px) {
+  .print-panel {
+    gap: 14px;
+    bottom: 16px;
+  }
+  .paper-preview {
+    padding: 88px 24px 200px;
+  }
+  .notice {
+    bottom: 192px;
+    width: max-content;
+  }
 }
 
 /* The nudge when typing is blocked */

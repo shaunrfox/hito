@@ -1,4 +1,3 @@
-import { PrintPage, PrintPreview } from '@okshaun/components';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import {
@@ -14,6 +13,7 @@ import {
 } from './cards';
 import { Composition } from './Composition';
 import { type NoticeMessage, Notice } from './Notice';
+import { PrintPage, PrintPreview } from './print/Preview';
 import { PrintPanel } from './PrintPanel';
 import { lookVars, type StyleKey, styleClasses } from './styles';
 import { type Mode, readState, writeState } from './urlState';

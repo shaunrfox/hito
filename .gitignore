@@ -24,8 +24,7 @@ yarn-debug.log*
 yarn-error.log*
 storybook-static
 
-# panda
-/src/styled-system
+# packed packages
 *.tgz
 
 # trial page bundle, built by `npm run trial`

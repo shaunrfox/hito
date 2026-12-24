@@ -9,12 +9,14 @@ const STATUS = {
   ],
   done: [
     ['Any two names read back exactly', 'Capitals, accents, spaces, hyphens and order all survive. It works in any alphabet.'],
+    ['Print files are ready to test', 'It makes a full-size picture for the lab in 5 × 7, 8 × 10 and 11 × 14, and a PDF. Before saving, it reads the names back from the finished picture and stops if they don’t match. Nothing has been printed on paper yet.'],
+    ['The old preview package is gone', 'I wrote a new print preview without opening the old one’s code. The live site still runs the old version until you say otherwise.'],
     ['The money looks possible', 'An unframed 8 × 10 at $49 with shipping included keeps about $37 on your own site, or $34 on Etsy. The target is $28. These come from search extracts, not a live quote.'],
     ['Near-twins look different', 'In Lettered, a changed letter changes its own lines. In Mirrored and Open, it changes the whole pattern.'],
   ],
   todo: [
+    ['Long names need bigger paper', 'Letters shrink as names grow. Olivia & Noah is comfortable at 8 × 10. Christopher & Alexandra is too fine for 5 × 7 and has small letters at 8 × 10.'],
     ['Reading from a photo', 'Today it reads the picture on screen. Reading a phone photo of a finished print comes next.'],
-    ['The print file and new print preview', 'The replacement for the old preview package is being written from scratch.'],
     ['The shop itself', 'GitHub Pages doesn’t allow shops, so checkout needs its own host. My plan is Stripe for payment, a small order service, then Lumaprints to print and ship.'],
     ['Being found', 'Ads can’t carry this: a typical sale through Meta costs about $40. Second-anniversary “cotton” gifts look like the best way in, and 350 orders a year needs roughly 17,500 visits.'],
   ],

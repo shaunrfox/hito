@@ -89,13 +89,12 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <script src="status.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,KNOT_MARK,drawing,LOOK}=Hito;
-const C=LOOK.colours,THREAD=C.thread,TINT=C.tint,INK='#16242c',PALE='#8fa6b1',HOT='#c2410c';
+const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,KNOT_MARK,drawing,lookFor}=Hito;
+const C=lookFor('hito').colours,THREAD=C.thread,TINT=C.tint,INK='#16242c',PALE='#8fa6b1',HOT='#c2410c';
 const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
 const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const LEAD={lettered:'Each letter sits over one line of stitches and decides how that line starts. Dark letters start with a stitch, pale ones with a gap.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle.',open:'Both names are mixed into every stitch, with no symmetry.'};
-// Hito's own rule keeps the first Hito's thin, unbroken lines.
-const look=()=>({...LOOK,tint:!!val('fill'),...(val('rule')==='hito'?{gap:0,thread:.14}:{})});
+const look=()=>({...lookFor(val('rule')),tint:!!val('fill')});
 // hot: {side,i} lights one letter's line. 'corner' lights the first pass of both names.
 const draw=(cv,w,marks,hot)=>{
   const {cols,rows}=cellsOf(w),track=marks?2.6:1,s=Math.max(9,Math.round(1200/(cols+2*track))),m=Math.round(track*s);
@@ -106,7 +105,7 @@ const draw=(cv,w,marks,hot)=>{
   c.lineWidth=d.threadWidth;c.lineCap=d.cap;c.strokeStyle=THREAD;c.stroke(new Path2D(d.thread));
   if(marks){
     const off=w.rule==='hito'?.5:0,run=w.rule==='running';
-    c.textAlign='center';c.textBaseline='middle';c.font='600 .82px "Source Code Pro",monospace';
+    c.textAlign='center';c.textBaseline='middle';c.font='600 1px "Source Code Pro",monospace';
     const corner=hot==='corner',one=hot&&!corner?marks[hot.side][hot.i]:null;
     for(const side of['across','down'])marks[side].forEach((k,i)=>{
       c.fillStyle=(one&&hot.side===side&&hot.i===i)||(corner&&k.pass===0&&i<now.first[side])?HOT:k.text===KNOT_MARK||!k.on?PALE:INK;
