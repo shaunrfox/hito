@@ -2,7 +2,7 @@ import '@fontsource-variable/source-code-pro';
 import '@fontsource-variable/source-sans-3';
 import './shop.css';
 
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { letterMarks } from '../src/codec/lettered.ts';
@@ -101,6 +101,122 @@ const LetterLines = ({ order }: { order: Order }) => {
   );
 };
 
+/** Seconds for the first name, the second name, and everything else. */
+const SEW = [2.6, 2.6, 0.9];
+
+/** The print's pattern being sewn: each letter runs its own lines, then the dots drop in. */
+const Sewing = ({ order }: { order: Order }) => {
+  const box = useRef<SVGSVGElement>(null);
+  const [round, setRound] = useState(0);
+  const { first, second, style } = order;
+  const plan = useMemo(() => {
+    const names = [tidyName(first), tidyName(second)] as const;
+    const woven = weave(...names, 'lettered', 'hito');
+    const look = lookFor('hito', style);
+    const cut = look.gap / 2 + (look.gap > 0 ? look.thread / 2 : 0);
+    const { across, down } = letterMarks(...names, 'hito');
+    const all = stitches(woven);
+    const side = (marks: typeof across, isAcross: boolean) =>
+      marks.toSorted((a, b) => a.at - b.at).map((mark) => ({
+        text: mark.text,
+        at: mark.at,
+        // Nearest the letter first. Its repeats run at the same time.
+        stitches: all
+          .filter((s) => s.across === isAcross && mark.lines.includes(isAcross ? s.x : s.y))
+          .sort((a, b) => (isAcross ? a.y - b.y : a.x - b.x))
+          .map((s) => (isAcross ? `M${String(s.x + cut)} ${String(s.y)}h${String(1 - 2 * cut)}` : `M${String(s.x)} ${String(s.y + cut)}v${String(1 - 2 * cut)}`)),
+      }));
+    return {
+      look,
+      cols: woven.h.length,
+      rows: woven.v.length,
+      layers: drawing(woven, look).layers,
+      sides: [side(across, true), side(down, false)],
+    };
+  }, [first, second, style]);
+
+  useEffect(() => {
+    const svg = box.current;
+    if (!svg) return;
+    const paths = plan.sides.map((_, i) => [...svg.querySelectorAll<SVGPathElement>(`[data-side='${String(i)}'] path`)]);
+    const texts = plan.sides.map((_, i) => [...svg.querySelectorAll<SVGTextElement>(`[data-side='${String(i)}'] text`)]);
+    const rest = svg.querySelector<SVGGElement>('.rest');
+    const show = (time: number) => {
+      let from = 0;
+      plan.sides.forEach((marks, side) => {
+        const each = SEW[side] / Math.max(1, marks.length);
+        marks.forEach((mark, i) => {
+          const done = Math.min(1, Math.max(0, (time - from - i * each) / each));
+          paths[side][i]?.setAttribute('d', mark.stitches.slice(0, Math.ceil(done * mark.stitches.length)).join(''));
+          texts[side][i]?.setAttribute('opacity', done > 0 ? '1' : '0.25');
+        });
+        from += SEW[side];
+      });
+      rest?.setAttribute('opacity', String(Math.min(1, Math.max(0, (time - from) / SEW[2]))));
+    };
+    const total = SEW[0] + SEW[1] + SEW[2];
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      show(total);
+      return;
+    }
+    show(0);
+    let frame = 0;
+    const watch = new IntersectionObserver(
+      (seen) => {
+        if (!seen.some((entry) => entry.isIntersecting)) return;
+        watch.disconnect();
+        const start = performance.now() + 300;
+        const tick = (now: number) => {
+          const time = (now - start) / 1000;
+          show(time);
+          if (time < total) frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+      },
+      { threshold: 0.4 },
+    );
+    watch.observe(svg);
+    return () => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [plan, round]);
+
+  const { look, cols, rows, layers, sides } = plan;
+  const lift = look.frame ? 0.62 : 0;
+  const edge = 1.7 + lift;
+  return (
+    <div className="sewing">
+      <svg ref={box} viewBox={[-edge, -edge, cols + 2 * edge, rows + 2 * edge].join(' ')} role="img" aria-label="Your pattern being stitched, one letter at a time">
+        {/* A faint guide under the thread, like chalk on cloth. */}
+        <path className="guide" d={layers.find((l) => l.part === 'stitches')?.path} strokeWidth={look.thread} strokeLinecap={look.cap} />
+        <g className="rest">
+          {layers.filter((l) => l.part !== 'stitches').map((l) => (
+            <path key={l.part} d={l.path} fill={l.stroke === undefined ? l.colour : 'none'} stroke={l.stroke === undefined ? 'none' : l.colour} strokeWidth={l.stroke} />
+          ))}
+        </g>
+        {sides.map((marks, side) => (
+          <g key={side === 0 ? 'across' : 'down'} data-side={side}>
+            {marks.map((mark) => (
+              <text key={`t${String(mark.at)}`} x={side === 0 ? mark.at + 0.5 : -0.95 - lift} y={side === 0 ? -0.65 - lift : mark.at + 0.76} fontSize={0.8} textAnchor="middle">
+                {mark.text}
+              </text>
+            ))}
+            {marks.map((mark) => (
+              <path key={`p${String(mark.at)}`} fill="none" stroke={look.colours.thread} strokeWidth={look.thread} strokeLinecap={look.cap} />
+            ))}
+          </g>
+        ))}
+      </svg>
+      <button type="button" className="again" onClick={() => setRound(round + 1)}>Stitch it again</button>
+    </div>
+  );
+};
+
+/** Letters' worth of room a name takes in its box. Chinese, Japanese and Korean letters are wider. */
+const roomFor = (name: string) =>
+  Array.from(name).reduce((sum, c) => sum + (/[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}]/u.test(c) ? 1.7 : 1), 0);
+
 const spoken = (size: string) => size.replace('x', ' × ');
 
 const Shop = () => {
@@ -140,6 +256,7 @@ const Shop = () => {
         id={key}
         type="text"
         value={order[key]}
+        style={{ '--letters': Math.max(1, roomFor(order[key])) } as CSSProperties}
         maxLength={LONGEST_NAME}
         autoComplete="off"
         spellCheck={false}
@@ -176,7 +293,7 @@ const Shop = () => {
         <form onSubmit={(e) => { e.preventDefault(); if (!problem && ready) setTried(true); }}>
           <h1>Your two names, in stitches</h1>
           <p>A print drawn from the letters of two names. Change one letter and the print changes.</p>
-          <div className="names">
+          <div className={`names${Math.max(roomFor(order.first), roomFor(order.second)) > 14 ? ' long' : ''}`}>
             {name('first', 'Across the top')}
             {name('second', 'Down the side')}
           </div>
@@ -227,9 +344,7 @@ const Shop = () => {
         </form>
       </main>
 
-      <div className={`close ${order.style}`}>
-        <Crop order={order} x={0.5} y={0.5} width={8} height={3} />
-      </div>
+      <Sewing order={order} />
 
       <section>
         <h2>How to read your print</h2>

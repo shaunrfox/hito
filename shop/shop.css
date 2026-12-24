@@ -50,10 +50,14 @@ main { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); min-
 .paper svg svg { display: inline; width: auto; }
 .size { position: absolute; bottom: 18px; font-size: 14px; color: var(--soft); }
 
-form { display: grid; gap: 22px; align-content: center; padding: 24px clamp(20px, 4vw, 60px); max-width: 640px; }
+form { display: grid; gap: 22px; align-content: center; padding: 24px clamp(20px, 4vw, 60px); max-width: 640px; container: order / inline-size; }
 h1 + p { margin-top: -10px; color: var(--soft); }
 label, legend { font-size: 15px; color: var(--soft); }
 .names { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.names.long { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@container order (max-width: 320px) { .names { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+.names label { container-type: inline-size; }
+/* A letter is 0.6em wide. Long names lose size first, then spacing. 16px stops phones from zooming in. */
 input[type='text'] {
   display: block;
   width: 100%;
@@ -64,8 +68,8 @@ input[type='text'] {
   border-radius: 0;
   background: none;
   color: var(--ink);
-  font: 500 22px var(--mono);
-  letter-spacing: 0.22em;
+  font: 500 clamp(16px, 100cqi / (var(--letters) * 0.83), 22px) var(--mono);
+  letter-spacing: clamp(-0.06em, 99cqi / var(--letters) - 0.6em, 0.22em);
   text-transform: uppercase;
 }
 input[type='text']:focus { outline: 0; border-color: var(--thread); box-shadow: 0 1px 0 var(--thread); }
@@ -74,12 +78,13 @@ legend { padding: 0; margin-bottom: 10px; }
 fieldset label { position: relative; cursor: pointer; }
 fieldset input { position: absolute; opacity: 0; }
 
-.styles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
-.styles i { display: block; aspect-ratio: 1; }
+.styles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(12px, 5cqi, 24px); }
+.styles i { display: block; aspect-ratio: 1; padding: 11%; }
 .styles svg { width: 100%; height: 100%; }
-.styles span { display: block; margin-top: 10px; padding-top: 7px; border-top: 2px solid transparent; font-size: 14px; line-height: 1.2; }
-.styles label:hover span { border-color: var(--hair); }
-.styles input:checked ~ span { border-color: var(--ink); color: var(--ink); }
+.styles span { display: block; margin-top: 8px; font-size: 14px; line-height: 1.2; text-align: center; }
+.styles label:hover i { box-shadow: 0 0 0 1px var(--soft); }
+.styles input:checked ~ i { box-shadow: 0 0 0 2px var(--ink); }
+.styles input:checked ~ span { color: var(--ink); }
 .styles input:focus-visible ~ i { outline: 2px solid var(--thread); outline-offset: 4px; }
 
 .sizes label { border-top: 1px solid var(--hair); }
@@ -114,9 +119,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #note { min-height: 3em; font-size: 15px; color: var(--soft); }
 #note.problem { color: var(--warn); font-weight: 600; }
 
-.close { border-block: 1px solid var(--hair); }
-.close.framed { background: #fffdf3; }
-.close svg { width: 100%; height: clamp(180px, 27vw, 460px); }
+.sewing { display: grid; justify-items: center; gap: 12px; padding: clamp(32px, 4vw, 56px) 20px clamp(24px, 3vw, 40px); border-block: 1px solid var(--hair); }
+.sewing svg { width: 100%; height: clamp(280px, 32vw, 420px); }
+.sewing text { font-family: var(--mono); font-weight: 600; fill: var(--ink); }
+.guide { fill: none; stroke: var(--thread); opacity: 0.13; }
+.again { min-height: 44px; padding: 0 12px; background: none; color: var(--soft); font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+.again:hover:enabled { background: none; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .again { display: none; } }
 
 section { max-width: 1320px; margin: auto; padding: clamp(48px, 7vw, 104px) clamp(20px, 3vw, 44px); }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(32px, 5vw, 80px); margin: clamp(28px, 4vw, 56px) 0 clamp(40px, 6vw, 80px); }

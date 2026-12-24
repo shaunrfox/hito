@@ -117,3 +117,24 @@ test('buying does nothing but say so, and a blank name cannot be bought', { skip
   assert.deepEqual(asked, []);
   await page.close();
 });
+
+test('names are never cut off, and the page never scrolls sideways', { skip }, async () => {
+  const page = await browser.newPage();
+  await page.goto(url);
+  await page.waitForSelector('#buy:enabled');
+  const cut = [];
+  for (const [first, second] of [['Christopher', 'Alexandra'], ['Maximiliana Rose', '美代子美代子'], ['Mary Elizabeth Anne', 'Bartholomew-Jameson']]) {
+    await page.fill('#first', first);
+    await page.fill('#second', second);
+    for (const width of [360, 390, 430, 600, 720, 860, 861, 900, 1024, 1180, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      const bad = await page.evaluate(() => [
+        ...[...document.querySelectorAll('#first, #second')].filter((box) => box.scrollWidth > box.clientWidth).map((box) => box.id),
+        ...(document.documentElement.scrollWidth > innerWidth ? ['page'] : []),
+      ]);
+      cut.push(...bad.map((what) => `${first} & ${second} at ${width}: ${what}`));
+    }
+  }
+  assert.deepEqual(cut, []);
+  await page.close();
+});
