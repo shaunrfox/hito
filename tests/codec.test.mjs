@@ -61,6 +61,20 @@ test('a damaged pattern is refused, not misread', () => {
 
 test('the text field tidies spelling, not names', () => {
   assert.equal(tidyName('  Zoe\u0308   Ann '), 'Zoë Ann');
+  // Pasted invisible characters go. The joiner that Persian and emoji need stays.
+  assert.equal(tidyName('\ufeffA\u200bn\u00adn\u200e\u0007 \u2060 Lee\t'), 'Ann Lee');
+  assert.equal(tidyName('علی\u200cرضا'), 'علی\u200cرضا');
+  // A family name keeps its own kanji: U+FA19 and U+FA10, not U+795E and U+585A.
+  assert.equal(tidyName('\ufa19\ufa10e\u0301'), '\ufa19\ufa10é');
+});
+
+test('a name too long to read back is refused, not drawn', () => {
+  for (const layout of LAYOUTS)
+    for (const pair of [['a'.repeat(400), 'Ann'], ['Ann', 'a'.repeat(400)]])
+      assert.throws(() => weave(...pair, layout, 'hito'), /too long/);
+  const long = 'Alexandra '.repeat(40).slice(0, 399);
+  const w = weave(long, 'Ann', 'open', 'hito');
+  assert.deepEqual(unweave(w.h, w.v, 'hito'), { first: long, second: 'Ann', layout: 'open' });
 });
 
 test('lettered: the corner is the first Hito, and names repeat a few times', () => {

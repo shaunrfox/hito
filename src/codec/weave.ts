@@ -5,7 +5,7 @@
 // Now each start is one bit of the packed names.
 import { layLetters, readLetters } from './lettered.ts';
 import { fromBits, mix, toBits, unmix } from './mix.ts';
-import { hashNames, packNames, unpackNames } from './names.ts';
+import { checkLength, hashNames, packNames, unpackNames } from './names.ts';
 
 /**
  * `mirror`: the left half is reflected on the right, so the names meet in the
@@ -112,6 +112,7 @@ export const weave = (
   layout: Layout = 'mirror',
   rule: Rule = 'running',
 ): Weave => {
+  checkLength(first, second);
   if (layout === 'lettered') return { rule, layout, ...layLetters(first, second, rule) };
   const check = BigInt(hashNames(first, second, CHECK_BITS));
   const packed = packNames(first, second, check);

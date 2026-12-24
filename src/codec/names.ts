@@ -155,7 +155,7 @@ export const packNames = (first: string, second: string, seed: bigint): bigint =
 /** Reads the names back, with the seed that was underneath. Null if it is not a name. */
 export const unpackNames = (
   packed: bigint,
-  maxLetters = 400,
+  maxLetters = TOO_LONG,
 ): { first: string; second: string; seed: bigint } | null => {
   let x = packed;
   const peek = (total: number) => Number(x % BigInt(total));
@@ -248,8 +248,31 @@ export const hashNames = (first: string, second: string, bits: number): number =
   return (h >>> 0) % 2 ** bits;
 };
 
+/** The longest name, in characters, that can be read back is one less than this. */
+export const TOO_LONG = 400;
+
+/** Throws rather than draw a pattern that could never be read. */
+export const checkLength = (...names: string[]) => {
+  if (names.some((name) => Array.from(name).length >= TOO_LONG))
+    throw new Error('These names are too long to stitch.');
+};
+
+/** Characters nobody can see. Not U+200C and U+200D: Persian and emoji need them. */
+const UNSEEN = /[\p{Cc}\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
+/** Kanji that NFC would swap for another shape. Some family names use them on purpose. */
+const OWN_SHAPE = /([\uf900-\ufaff\u{2f800}-\u{2fa1f}])/u;
+
 /**
- * What a buyer types, tidied: one Unicode spelling for each letter, no stray
- * spaces. The code itself keeps any text exactly; this runs at the text field.
+ * What a buyer types, tidied: one Unicode spelling for each letter, nothing
+ * invisible, no stray spaces. The code itself keeps any text exactly; this runs
+ * at the text field.
  */
-export const tidyName = (typed: string) => typed.normalize('NFC').replace(/\s+/g, ' ').trim();
+export const tidyName = (typed: string) =>
+  typed
+    .replace(/\s+/g, ' ')
+    .replace(UNSEEN, '')
+    .split(OWN_SHAPE)
+    .map((part, i) => (i % 2 === 1 ? part : part.normalize('NFC')))
+    .join('')
+    .replace(/ +/g, ' ')
+    .trim();
