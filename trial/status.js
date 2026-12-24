@@ -15,7 +15,7 @@ const STATUS = {
   ],
   todo: [
     ['Long names need bigger paper', 'Letters shrink as names grow. The pattern now stays much coarser, so this matters less than it did. Very long names still need 11 × 14.'],
-    ['Reading from a photo', 'Today it reads the picture on screen. Reading a phone photo of a finished print comes next.'],
+    ['Reading from a real photo', 'The reader did well on simulated phone photos in practice runs. More simulation won’t prove much, so the real check is a phone photo of the first sample prints.'],
     ['Taking payment', 'A <a href="https://claude.ai/artifact/9heYGNdjdmftcKnqN8kqfA">test shop page</a> works, but its buy button isn’t connected. GitHub Pages doesn’t allow shops, so checkout needs its own host. My plan is Stripe for payment, a small order service, then Lumaprints to print and ship.'],
     ['Being found', 'Ads can’t carry this: a typical sale through Meta costs about $40. Second-anniversary “cotton” gifts look like the best way in, and 350 orders a year needs roughly 17,500 visits.'],
   ],
