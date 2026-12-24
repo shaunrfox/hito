@@ -4,14 +4,20 @@
   "version": "2.0.0",
   "description": "Tiny hitomezashi generator. Type in the horizontal and vertical fields to generate patterns.",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "dev:shop": "vite --mode shop",
     "build:shop": "tsc --noEmit && vite build --mode shop",
     "preview": "vite preview",
-    "test": "node --test 'tests/*.test.mjs'",
-    "trial": "esbuild trial/entry.ts --bundle --format=iife --global-name=Hito --charset=utf8 --outfile=trial/hito.js"
+    "preview:shop": "vite preview --mode shop",
+    "dev:trial": "node tools/trial.mjs --serve",
+    "build:trial": "tsc --noEmit && node tools/trial.mjs",
+    "build:all": "npm run build && npm run build:shop && npm run build:trial",
+    "test": "node --test 'tests/*.test.mjs'"
   },
   "dependencies": {
     "@fontsource-variable/noto-emoji": "^5.3.3",

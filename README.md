@@ -33,7 +33,19 @@ npm install
 npm run dev
 ```
 
-Build with `npm run build`. The output is a static site in `dist/`.
+Needs Node 22.18 or newer. Everything comes from npm, with no accounts or keys.
+
+There are three pages. Each builds to its own folder:
+
+| Page | Run it | Build it | What you get |
+| --- | --- | --- | --- |
+| Hito, the live site | `npm run dev` | `npm run build` | `dist/`, a static site for `/hito/` |
+| The test print shop | `npm run dev:shop` | `npm run build:shop` | `dist-shop/`, a static site for any address |
+| The trial page | `npm run dev:trial` | `npm run build:trial` | `dist-trial/index.html`, one file to open with a double-click |
+
+`npm run build:all` builds all three. The built shop needs a web server, because browsers block its scripts when it is opened from disk: `npm run preview:shop` serves it. Neither the shop nor the trial page loads anything from another site.
+
+Run the tests with `npm test`. Some skip themselves if Playwright or `pdftoppm` (poppler-utils) is missing, and say so.
 
 ## Files for a print lab
 

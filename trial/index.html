@@ -5,7 +5,7 @@
 <title>Hito name prints</title>
 <meta name="claude:search" content="A tool for trying a stitched print made from two names. Type two names to see a hitomezashi (Japanese running stitch) pattern with the names along its edges, each letter starting one line of stitches, beside the first Hito pattern, and watch the names being read back from the stitches. Also lists what is tested and what decisions are open. White page, pale blue thread, monospace lettering.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500;600&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<!-- build: fonts -->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#13222b);--ink:light-dark(#16242c,#e8f0f4);--soft:light-dark(#4c626d,#a9bfca);--wall:light-dark(#b4d4e3,#2a4a5a);--wash:light-dark(#edf5f9,#1a2e39);--line:light-dark(#a9c3cf,#3d5a68);--go:light-dark(#0b6b8f,#7cc6e2);--warn:light-dark(#a3341f,#ffab98)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -94,8 +94,7 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <div><h2>What isn’t done</h2><ul id="todo"></ul></div>
 </div></section>
 
-<script src="hito.js"></script>
-<script src="status.js"></script>
+<!-- build: scripts -->
 <script>
 {
 const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,drawing,lookFor,STYLES}=Hito;

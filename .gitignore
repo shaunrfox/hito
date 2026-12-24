@@ -10,6 +10,7 @@
 # production
 /dist
 /dist-shop
+/dist-trial
 
 # misc
 .DS_Store
@@ -27,6 +28,3 @@ storybook-static
 
 # packed packages
 *.tgz
-
-# trial page bundle, built by `npm run trial`
-/trial/hito.js
