@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #13222b);
+  --ink: light-dark(#16242c, #e8f0f4);
+  --soft: light-dark(#4c626d, #a9bfca);
+  --wall: light-dark(#b4d4e3, #2a4a5a);
+  --line: light-dark(#8fa6b1, #4d6b7a);
+  --go: light-dark(#0b6b8f, #7cc6e2);
+  --warn: light-dark(#a3341f, #ffab98);
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 17px/1.5 'Source Sans 3 Variable', 'Source Sans 3', Verdana, sans-serif;
+  overflow-x: clip;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2 { font-weight: 600; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(32px, 3.4vw, 44px); }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; margin-bottom: 4px; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+
+.test { background: var(--ink); color: var(--bg); padding: 8px 20px; text-align: center; font-size: 15px; }
+
+main { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.wall {
+  background: var(--wall);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+}
+/* A square of wall 14.8 inches wide, so sizes compare truly. */
+.room { width: min(100%, 78vh); aspect-ratio: 1; display: grid; place-items: center; }
+.paper { background: #fff; box-shadow: 0 1px 2px #1b3a4a33, 0 14px 34px #1b3a4a45; }
+.paper svg { display: block; width: 100%; height: auto; }
+/* The cloth sits in an inner svg, which keeps its own size. */
+.paper svg svg { display: inline; width: auto; }
+.size { font-size: 15px; }
+
+form { display: grid; gap: 22px; align-content: center; padding: 32px clamp(20px, 4vw, 56px); max-width: 620px; }
+h1 + p { margin-top: -10px; color: var(--soft); }
+label { font-weight: 600; font-size: 15px; }
+.names { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.names label { display: grid; gap: 4px; }
+input[type='text'] {
+  font: 600 20px 'Source Code Pro Variable', 'Source Code Pro', monospace;
+  height: 52px;
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+}
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+legend { font-weight: 600; font-size: 15px; padding: 0; margin-bottom: 6px; }
+fieldset label { position: relative; font-weight: 400; cursor: pointer; }
+fieldset input { position: absolute; opacity: 0; }
+
+.styles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.styles i { display: block; aspect-ratio: 1; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.styles svg { display: block; width: 100%; height: 100%; }
+.styles span { display: block; margin-top: 4px; line-height: 1.2; text-align: center; }
+.styles input:checked ~ i { box-shadow: 0 0 0 3px var(--ink); border-color: transparent; }
+.styles input:checked ~ span { font-weight: 600; }
+.styles input:focus-visible ~ i { outline: 3px solid var(--go); outline-offset: 4px; }
+
+.sizes { grid-template-columns: 1fr 1fr; }
+.sizes span { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 4px; font-size: 17px; }
+.sizes input:checked + span { box-shadow: 0 0 0 3px var(--ink); border-color: transparent; }
+.sizes input:focus-visible + span { outline: 3px solid var(--go); outline-offset: 4px; }
+.sizes input:disabled + span { opacity: 0.45; cursor: not-allowed; }
+
+.buy { display: grid; gap: 10px; }
+.buy b { overflow-wrap: anywhere; }
+button { font: inherit; font-size: 18px; font-weight: 600; min-height: 54px; border: 0; border-radius: 4px; background: var(--go); color: var(--bg); cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+#note { min-height: 3em; color: var(--soft); }
+#note.problem { color: var(--warn); font-weight: 600; }
+
+section { max-width: 1240px; margin: auto; padding: 56px 20px; }
+.how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 20px 0 32px; }
+.fine { color: var(--soft); max-width: 68ch; }
+
+@media (max-width: 860px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .wall { padding: 12px 12px 16px; }
+  .room { width: min(100%, 52vh); }
+  form { padding: 24px 20px; max-width: none; }
+  .how { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  section { padding: 32px 20px 48px; }
+}

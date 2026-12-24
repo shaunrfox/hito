@@ -9,6 +9,7 @@
 
 # production
 /dist
+/dist-shop
 
 # misc
 .DS_Store
