@@ -33,7 +33,8 @@ legend{font-weight:600;font-size:15px;padding:0;margin-bottom:4px}
 .read{background:var(--bg);border-radius:4px;padding:14px 16px}
 .read b{font:600 20px 'Source Code Pro',monospace;overflow-wrap:anywhere}
 .paper{background:#fff;color:#16242c;aspect-ratio:4/5;width:min(100%,520px);margin:auto;padding:8% 9% 5%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;box-shadow:0 1px 2px #1b3a4a33,0 18px 40px #1b3a4a40}
-.paper canvas{width:auto;max-width:100%;height:auto;max-height:88%}
+.paper.wide{aspect-ratio:5/4;width:min(100%,640px)}.paper.let{justify-content:center;padding:5%}.paper canvas{width:auto;max-width:100%;height:auto;max-height:88%}.paper.let canvas{max-height:100%}
+#cap[hidden]{display:none}
 .paper figcaption{font:600 clamp(12px,1.6vw,16px) 'Source Code Pro',monospace;letter-spacing:.06em;text-align:center;overflow-wrap:anywhere}
 figure{margin:0}
 section{padding:56px 0}
@@ -56,10 +57,10 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <div class="top"><div class="in">
 <form id="f">
 <h1>Two names, one pattern</h1>
-<p>Type two names. The print redraws, then the page reads the names back from the picture’s pixels alone.</p>
+<p id="lead"></p>
 <div class="two"><label>First name<input type="text" id="a" value="Olivia" maxlength="60" autocomplete="off" spellcheck="false"></label><label>Second name<input type="text" id="b" value="Noah" maxlength="60" autocomplete="off" spellcheck="false"></label></div>
 <fieldset class="seg"><legend>Stitch</legend><label><input type="radio" name="rule" id="r1" value="running" checked><span>Running stitch</span></label><label><input type="radio" name="rule" id="r2" value="hito"><span>Hito’s own</span></label></fieldset>
-<fieldset class="seg"><legend>Layout</legend><label><input type="radio" name="layout" id="l1" value="mirror" checked><span>Mirrored</span></label><label><input type="radio" name="layout" id="l2" value="open"><span>Open</span></label></fieldset>
+<fieldset class="seg"><legend>Layout</legend><label><input type="radio" name="layout" id="l0" value="lettered" checked><span>Lettered</span></label><label><input type="radio" name="layout" id="l1" value="mirror"><span>Mirrored</span></label><label><input type="radio" name="layout" id="l2" value="open"><span>Open</span></label></fieldset>
 <fieldset class="seg" id="tint"><legend>Cloth, running stitch only</legend><label><input type="radio" name="fill" id="c1" value="1" checked><span>Tinted</span></label><label><input type="radio" name="fill" id="c2" value=""><span>Thread only</span></label></fieldset>
 <div class="read" aria-live="polite"><small id="how">Read back from the picture</small><br><b id="out"></b></div>
 </form>
@@ -86,12 +87,14 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <script src="status.js"></script>
 <script>
 {
-const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn}=Hito;
+const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,KNOT_MARK}=Hito;
 const THREAD='#6fa9c4',TINT='#d6e8f1';
 const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
-const draw=(cv,w,fill)=>{
-  const {cols,rows}=cellsOf(w),s=Math.max(8,Math.round(1000/cols)),m=s;
+const LEAD={lettered:'Each letter makes its own six threads: the first name across the top, the second down the side. Point at a letter to see them. The page then reads both names back from the pixels of the stitches.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle. The page then reads the names back from the picture’s pixels alone.',open:'Both names are mixed into every stitch, with no symmetry. The page then reads the names back from the picture’s pixels alone.'};
+const draw=(cv,w,fill,marks,hot)=>{
+  // Letters sit in an equal track on every side, so the pattern stays centered.
+  const {cols,rows}=cellsOf(w),track=marks?4.6:1,s=Math.max(8,Math.round(1000/(cols+2*track))),m=Math.round(track*s);
   cv.width=cols*s+2*m;cv.height=rows*s+2*m;
   const c=cv.getContext('2d',{willReadFrequently:true});
   c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.translate(m,m);
@@ -99,7 +102,26 @@ const draw=(cv,w,fill)=>{
   if(k){c.fillStyle=TINT;k.forEach((r,y)=>r.forEach((on,x)=>on&&c.fillRect(x*s,y*s,s,s)))}
   c.strokeStyle=THREAD;c.lineWidth=s*.15;c.lineCap='round';c.beginPath();
   for(const t of stitches(w)){c.moveTo(t.x*s,t.y*s);c.lineTo((t.x+(t.across?1:0))*s,(t.y+(t.across?0:1))*s)}
-  c.stroke();return {s,m,cols,rows};
+  c.stroke();
+  if(marks){
+    const off=w.rule==='hito'?.5:0;
+    c.textAlign='center';c.textBaseline='middle';c.font=`600 ${s*2.7}px "Source Code Pro",monospace`;
+    for(const [side,list] of Object.entries(marks))list.forEach((k,i)=>{
+      const on=hot&&hot.side===side&&hot.i===i,p=(k.at+off)*s;
+      c.fillStyle=k.text===KNOT_MARK?THREAD:on?'#0b6b8f':'#16242c';
+      side==='across'?c.fillText(k.text,p,-2.7*s):c.fillText(k.text,-2.7*s,p);
+    });
+    if(hot){
+      const {from,to}=marks[hot.side][hot.i];c.strokeStyle='#0b6b8f';c.beginPath();
+      const running=w.rule==='running';
+      for(const t of stitches(w)){
+        const mine=hot.side==='across'?(running?!t.across:t.across)&&t.x>=from&&t.x<=to:(running?t.across:!t.across)&&t.y>=from&&t.y<=to;
+        if(mine){c.moveTo(t.x*s,t.y*s);c.lineTo((t.x+(t.across?1:0))*s,(t.y+(t.across?0:1))*s)}
+      }
+      c.stroke();
+    }
+  }
+  return {s,m,cols,rows};
 };
 // Reads only pixels: is there thread at the middle of each grid edge?
 const readPixels=(cv,{s,m,cols,rows},rule)=>{
@@ -111,16 +133,35 @@ const readPixels=(cv,{s,m,cols,rows},rule)=>{
   }
   const st=startsFrom(seen,cols,rows,rule);return st&&unweave(st.h,st.v,rule);
 };
+// Each letter's threads run to halfway between it and its neighbors.
+const spans=(list,size)=>{let from=0;return list.map((k,i)=>{const to=i===list.length-1?size-1:Math.round(2*(k.at-from))+from;const out={...k,from,to};from=to+1;return out})};
+let now=null;
+const paint=hot=>draw($('print'),now.w,val('fill'),now.marks,hot);
 const show=()=>{
   const a=tidyName($('a').value),b=tidyName($('b').value),rule=val('rule'),out=$('out');
   $('tint').disabled=rule!=='running';$('tint').style.opacity=rule==='running'?1:.45;
   $('cap').textContent=[a,b].filter(Boolean).join(' & ');
-  const g=draw($('print'),weave(a,b,val('layout'),rule),val('fill')),r=readPixels($('print'),g,rule);
+  const layout=val('layout'),w=weave(a,b,layout,rule);let marks=null;
+  if(layout==='lettered'){const k=letterMarks(a,b);marks={across:spans(k.across,w.h.length),down:spans(k.down,w.v.length)}}
+  now={w,marks};$('lead').textContent=LEAD[layout];$('cap').hidden=!!marks;
+  const paper=$('print').parentElement,wide=w.h.length>w.v.length;paper.classList.toggle('wide',wide);paper.classList.toggle('let',!!marks);
+  const g=paint(),r=readPixels($('print'),g,rule);
   const ok=r&&r.first===a&&r.second===b;out.className=ok?'':'bad';
   out.textContent=ok?`${r.first||'(blank)'} & ${r.second||'(blank)'}`:'This one did not read back. Tell Claude the names.';
   $('how').textContent=`Read back from the picture: ${g.cols} × ${g.rows} cells`;
-  twins();
+  now.g=g;twins();
 };
+const point=e=>{
+  if(!now?.marks)return;
+  const cv=$('print'),b=cv.getBoundingClientRect(),k=cv.width/b.width,{s,m}=now.g;
+  const x=((e.clientX-b.left)*k-m)/s,y=((e.clientY-b.top)*k-m)/s,off=now.w.rule==='hito'?.5:0;
+  const side=y<-.5&&x>-1?'across':x<-.5&&y>-1?'down':null,p=(side==='across'?x:y)-off;
+  const i=side?now.marks[side].findIndex(q=>p>=q.from-.5&&p<q.to+.5):-1;
+  const key=i<0?'':side+i;if(key!==now.key){now.key=key;paint(i<0?null:{side,i})}
+};
+for(const n of['pointermove','pointerdown'])$('print').addEventListener(n,point);
+$('print').addEventListener('pointerleave',()=>{if(now){now.key='';paint()}});
+document.fonts?.load('600 20px "Source Code Pro"').then(()=>now&&paint());
 const svg=(w,cls)=>{const {cols,rows}=cellsOf(w),k=val('fill')&&cloth(w);return `<svg viewBox="-.5 -.5 ${cols+1} ${rows+1}" ${cls?`width="${cols*18}" height="${rows*18}"`:''} aria-hidden="true">${k?`<path fill="${TINT}" d="${k.flatMap((r,y)=>r.map((o,x)=>o?`M${x} ${y}h1v1h-1z`:'')).join('')}"/>`:''}<path fill="none" stroke="${THREAD}" stroke-width=".15" stroke-linecap="round" d="${stitches(w).map(t=>`M${t.x} ${t.y}${t.across?'h1':'v1'}`).join('')}"/></svg>`};
 const twins=()=>{$('twins').innerHTML=[[tidyName($('a').value),tidyName($('b').value)],['Sam','Tim'],['Sam','Tom'],['Dan','Kim']].map(([a,b])=>`<div class="pair"><div class="names">${esc(a)} & ${esc(b)}</div><div class="chip old">${svg({rule:'hito',h:[...a].map(isOn),v:[...b].map(isOn)},1)}</div><div class="chip">${svg(weave(a,b,val('layout'),val('rule')))}</div></div>`).join('')};
 $('needs').innerHTML=STATUS.needs.map(([t,d],i)=>`<li><b>${i+1}</b><div><h3>${t}</h3><p>${d}</p></div></li>`).join('');

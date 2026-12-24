@@ -3,14 +3,19 @@
 // Every line of the grid starts on or off, and flips at each step. In the first
 // Hito a vowel or a consonant set each start, so many names drew the same thing.
 // Now each start is one bit of the packed names.
+import { letterStarts, readLetters } from './lettered.ts';
 import { hashNames, packNames, unpackNames } from './names.ts';
 
 /**
  * `mirror`: the left half is reflected on the right, so the names meet in the
- * middle. `open`: no symmetry, closest to the first Hito.
+ * middle. `open`: no symmetry. In both, the two names are mixed together, so
+ * every stitch depends on both.
+ * `lettered`: the names run along the top and the side, as in the first Hito,
+ * and each letter makes its own threads (see lettered.ts).
  */
-export type Layout = 'mirror' | 'open';
-export const LAYOUTS: Layout[] = ['mirror', 'open'];
+export type Layout = 'lettered' | 'mirror' | 'open';
+export const LAYOUTS: Layout[] = ['lettered', 'mirror', 'open'];
+const MIXED: Layout[] = ['mirror', 'open'];
 
 /**
  * `hito`: Hito's own rule (src/pattern.ts). A column sets the flat stitches in
@@ -40,7 +45,7 @@ export const cellsOf = ({ rule, h, v }: Pick<Weave, 'rule' | 'h' | 'v'>) =>
     : { cols: h.length, rows: v.length };
 
 const CHECK_BITS = 20;
-const VARIANT_BITS = 5;
+const VARIANT_BITS = 7;
 const ROUNDS = 6;
 
 /** Starts across and down, smallest first. All are even, near 4 wide to 5 tall. */
@@ -121,31 +126,35 @@ const lay = (rule: Rule, layout: Layout, cols: number, rows: number, bits: numbe
 };
 
 /**
- * How restless a pattern looks. Lower is calmer. Long runs of equal starts make
- * bare parallel lines; long alternating runs make one big staircase. A quiet
- * pattern has neither, and is about half stitch, half cloth.
+ * How restless a pattern looks. Lower is calmer. Whole numbers only, so every
+ * browser picks the same variant.
+ *
+ * Where neighbour lines start alternately, the stitches climb in steps and
+ * build big nested diamonds. Where two equal neighbours down cross two equal
+ * neighbours across, they break up into tiny squares and crosses. So the first
+ * part counts those crossings. The second part counts long runs of equal
+ * starts, which make bare bars. Both were chosen by ranking hundreds of random
+ * patterns and looking at them, for both rules (tools/look-sheet.mjs).
  */
 export const restlessness = ({ h, v }: Weave) => {
   const line = (starts: boolean[]) => {
-    let cost = 0;
-    let same = 1;
-    let zig = 1;
+    let pairs = 0;
+    let bars = 0;
+    let run = 1;
     for (let i = 1; i <= starts.length; i++) {
-      const equal = i < starts.length && starts[i] === starts[i - 1];
-      if (i < starts.length && equal) same++;
-      else {
-        if (same > 3) cost += (same - 3) ** 2;
-        same = 1;
-      }
-      if (i < starts.length && !equal) zig++;
-      else {
-        if (zig > 5) cost += (zig - 5) ** 2;
-        zig = 1;
+      if (i < starts.length && starts[i] === starts[i - 1]) {
+        run++;
+        pairs++;
+      } else {
+        if (run > 2) bars += (run - 2) ** 2;
+        run = 1;
       }
     }
-    return cost;
+    return { pairs, bars };
   };
-  return line(h) + line(v);
+  const across = line(h);
+  const down = line(v);
+  return 16 * across.pairs * down.pairs + across.bars * v.length + down.bars * h.length;
 };
 
 /** Draws the pattern for two names. The same names always give the same pattern. */
@@ -155,6 +164,7 @@ export const weave = (
   layout: Layout = 'mirror',
   rule: Rule = 'running',
 ): Weave => {
+  if (layout === 'lettered') return { rule, layout, ...letterStarts(first, second) };
   const check = BigInt(hashNames(first, second, CHECK_BITS));
   const packed = packNames(first, second, check);
   const need = packed.toString(2).length + VARIANT_BITS;
@@ -188,12 +198,14 @@ const same = (a: boolean[], b: boolean[]) => a.length === b.length && a.every((x
 
 /** Reads the names from the thread starts alone. Null when it is not one of ours. */
 export const unweave = (h: boolean[], v: boolean[], rule: Rule): Reading | null => {
+  const lettered = readLetters(h, v);
+  if (lettered) return { ...lettered, layout: 'lettered' };
   const cols = h.length;
   const rows = v.length;
   const step = (cols - 24) / 4;
   if (!Number.isInteger(step) || step < 0 || step > MAX_STEP || grid(step).rows !== rows) return null;
   const mirrored = same(h, h.toReversed());
-  for (const layout of mirrored ? LAYOUTS : (['open'] as Layout[])) {
+  for (const layout of mirrored ? MIXED : (['open'] as Layout[])) {
     const across = layout === 'mirror' ? cols / 2 : cols;
     const bits = unmix([...h.slice(0, across), ...v].map(Number), rule);
     const names = unpackNames(fromBits(bits.slice(VARIANT_BITS)));
