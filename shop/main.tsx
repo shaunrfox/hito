@@ -112,9 +112,8 @@ const ease = (n: number) => {
 
 /**
  * A quiet strip of hitomezashi grown from the two names: vowels and consonants
- * set where each line of stitches starts, and the cloth changes tone across a
- * stitch. Now and then two lines side by side are pulled along by one stitch,
- * and the cloth between them changes. Every resting state is a true pattern.
+ * set where each line of stitches starts. Now and then two lines side by side
+ * are pulled along by one stitch. Every resting state is a true pattern.
  */
 const Cloth = ({ first, second }: { first: string; second: string }) => {
   const box = useRef<HTMLCanvasElement>(null);
@@ -127,14 +126,12 @@ const Cloth = ({ first, second }: { first: string; second: string }) => {
     const [h, v] = [starts(across), starts(down)];
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let cell = 1;
-    let filled: number[][] = [];
+    let [cols, rows] = [0, 0];
     let time = 0;
 
     const paint = () => {
-      const [cols, rows] = [filled[0]?.length ?? 0, filled.length];
-      // How far each line has been pulled, in stitches, and how far each strip has changed.
+      // How far each line has been pulled, in stitches.
       const pulled = { row: new Map<number, number>(), col: new Map<number, number>() };
-      const changed = { row: new Map<number, number>(), col: new Map<number, number>() };
       const life = 2 * PULL.slide + PULL.rest;
       for (let k = Math.max(1, Math.ceil((time - life) / PULL.every)); k * PULL.every <= time; k++) {
         const way = k % 3 === 0 ? 'row' : 'col';
@@ -142,28 +139,13 @@ const Cloth = ({ first, second }: { first: string; second: string }) => {
         const age = time - k * PULL.every;
         const far = ease(age / PULL.slide) + ease((age - PULL.slide - PULL.rest) / PULL.slide);
         for (const line of [at, at + 1]) pulled[way].set(line, (pulled[way].get(line) ?? 0) + far);
-        const was = changed[way].get(at) ?? 0;
-        const now = 1 - Math.abs(1 - far);
-        changed[way].set(at, was + now * (1 - 2 * was));
       }
 
       pen.setTransform(1, 0, 0, 1, 0, 0);
       pen.clearRect(0, 0, canvas.width, canvas.height);
       // Half a cell up and left, so no line of stitches sits on the edge.
       pen.translate(-Math.round(cell / 2), -Math.round(cell / 2));
-      const colours = getComputedStyle(canvas);
-      pen.fillStyle = colours.getPropertyValue('--fill');
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++) {
-          let tone = filled[y][x];
-          for (const over of [changed.row.get(y), changed.col.get(x)]) if (over !== undefined) tone += over * (1 - 2 * tone);
-          if (tone < 0.004) continue;
-          pen.globalAlpha = tone;
-          pen.fillRect(x * cell, y * cell, cell, cell);
-        }
-
-      pen.globalAlpha = 1;
-      pen.strokeStyle = colours.color;
+      pen.strokeStyle = getComputedStyle(canvas).color;
       pen.lineCap = 'round';
       pen.lineWidth = STITCH.thick * cell;
       pen.beginPath();
@@ -184,19 +166,9 @@ const Cloth = ({ first, second }: { first: string; second: string }) => {
       const dots = Math.min(2, devicePixelRatio);
       canvas.width = Math.round(canvas.clientWidth * dots);
       canvas.height = Math.round(canvas.clientHeight * dots);
-      // Whole pixels, so no hairlines show between cells.
       cell = Math.max(1, Math.round(canvas.height / 7));
-      const cols = Math.ceil(canvas.width / cell) + 1;
-      filled = Array.from({ length: Math.ceil(canvas.height / cell) + 1 }, () => Array.from({ length: cols }, () => 0));
-      let top = false;
-      for (let x = 0; x < cols; x++) {
-        if (x > 0 && h[x % h.length]) top = !top;
-        let on = top;
-        for (let y = 0; y < filled.length; y++) {
-          if (y > 0 && v[y % v.length] === (x % 2 === 0)) on = !on;
-          filled[y][x] = on ? 1 : 0;
-        }
-      }
+      cols = Math.ceil(canvas.width / cell) + 1;
+      rows = Math.ceil(canvas.height / cell) + 1;
       paint();
     };
     const size = new ResizeObserver(fit);
