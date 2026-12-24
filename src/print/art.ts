@@ -3,7 +3,7 @@
 // and the pattern's shapes come from look.ts, the same as on the shop's screen.
 import { tidyName } from '../codec/names.ts';
 import { cellsOf, type Layout, type Rule, weave } from '../codec/weave.ts';
-import { type Colourway, drawing, type Look, lookFor } from '../look/look.ts';
+import { type Colourway, drawing, type Look, lookFor, type Layer, type StyleKey } from '../look/look.ts';
 import type { Lettering, Line, Step } from './lettering.ts';
 import { LAB_SIZES, type LabSize, labSizes, turned } from './sizes.ts';
 
@@ -26,6 +26,8 @@ export type ArtOptions = {
   size?: LabSize;
   /** Paper past the trim line on every side, 1/8 in. */
   bleed?: boolean;
+  /** One of the five styles, for prints in Hito's own rule. */
+  style?: StyleKey;
   /** Colours, tint, thread width, gaps. Anything left out is the look we sell. */
   look?: Partial<Look>;
   /** The names, from `makeLetterer` with the same names and layout. False leaves them off. */
@@ -37,15 +39,15 @@ type Box = { x: number; y: number; width: number; height: number };
 /** Outlines on the paper. `x` is the left end, `y` the baseline, `em` the letter size. */
 export type Placed = Line & { x: number; y: number; em: number; pale: boolean };
 
+/** One layer of `drawing` in look.ts, in inches. */
+export type PrintLayer = { part: Layer['part']; steps: Step[]; colour: string; stroke?: number; cap?: 'round' | 'butt' };
+
 /** Every shape in inches, back to front. The SVG and the PDF both draw these. */
 export type Shapes = {
   /** The cloth and stitches are cut off at this box. */
   box: Box;
-  tint: Step[];
-  stitches: Step[];
-  stitchWidth: number;
-  cap: 'round' | 'butt';
-  dots: Step[];
+  /** The pattern. A layer with `stroke` is drawn as lines that wide, the rest are filled. */
+  layers: PrintLayer[];
   dotColour: string;
   names: Step[];
   /** Letters in the paler ink. */
@@ -129,7 +131,7 @@ const place = (cells: { width: number; height: number }, size: LabSize, layout: 
     .reduce((best, next) => (next.cell > best.cell + 1e-9 ? next : best));
 };
 
-const lookOf = (rule: Rule, look?: Partial<Look>): Look => ({ ...lookFor(rule), ...look });
+const lookOf = (rule: Rule, look?: Partial<Look>, style?: StyleKey): Look => ({ ...lookFor(rule, style), ...look });
 
 export type SizeReport = {
   size: LabSize;
@@ -219,7 +221,7 @@ const edgeLetters = (
 
 export const makeArt = (options: ArtOptions): Art => {
   const { rule = 'running', layout = 'mirror', size = '8x10', names } = options;
-  const look = lookOf(rule, options.look);
+  const look = lookOf(rule, options.look, options.style);
   const { colours } = look;
   for (const part of ['thread', 'tint', 'dot', 'paper', 'ink'] as const)
     if (!/^#[0-9a-f]{6}$/i.test(colours[part]))
@@ -291,14 +293,13 @@ export const makeArt = (options: ArtOptions): Art => {
     problems,
     drawn: {
       box,
-      tint: onPaper(parsePath(cloth.tint), pattern.x, pattern.y, cell),
-      stitches: onPaper(parsePath(cloth.thread), pattern.x, pattern.y, cell),
-      dots: cloth.dots.flatMap(({ x, y }) =>
-        onPaper(circle(x, y, cloth.dotRadius), pattern.x, pattern.y, cell),
-      ),
-      dotColour: cloth.tint === '' ? colours.dot : colours.thread,
-      stitchWidth: cloth.threadWidth * cell,
-      cap: cloth.cap,
+      layers: cloth.layers.map((layer): PrintLayer => ({
+        part: layer.part,
+        colour: layer.colour,
+        steps: onPaper(parsePath(layer.path), pattern.x, pattern.y, cell),
+        ...(layer.stroke === undefined ? {} : { stroke: layer.stroke * cell, cap: layer.cap }),
+      })),
+      dotColour: cloth.dotColour,
       names: letters(false),
       pale: letters(true),
       inks: layout === 'lettered' ? { names: EDGE_INKS.dark, pale: EDGE_INKS.pale } : { names: colours.ink, pale: colours.ink },
@@ -307,20 +308,7 @@ export const makeArt = (options: ArtOptions): Art => {
   return { ...art, svg: toSvg(art) };
 };
 
-/** A circle as four curves. */
-const circle = (x: number, y: number, r: number): Step[] => {
-  const k = r * 0.5523;
-  return [
-    ['M', x + r, y],
-    ['C', x + r, y + k, x + k, y + r, x, y + r],
-    ['C', x - k, y + r, x - r, y + k, x - r, y],
-    ['C', x - r, y - k, x - k, y - r, x, y - r],
-    ['C', x + k, y - r, x + r, y - k, x + r, y],
-    ['Z'],
-  ];
-};
-
-/** Reads the path text of look.ts: M, L, h, v and Z. */
+/** Reads the path text of look.ts: M, L, C, h, v and Z. */
 const parsePath = (d: string): Step[] => {
   let x = 0;
   let y = 0;
@@ -328,7 +316,10 @@ const parsePath = (d: string): Step[] => {
     const n = text.trim() === '' ? [] : text.trim().split(/[\s,]+/).map(Number);
     if (type === 'Z' && n.length === 0) return ['Z'];
     if ((type === 'M' || type === 'L') && n.length === 2) [x, y] = n;
-    else if (type === 'h' && n.length === 1) x += n[0];
+    else if (type === 'C' && n.length === 6) {
+      [x, y] = n.slice(4);
+      return ['C', ...n];
+    } else if (type === 'h' && n.length === 1) x += n[0];
     else if (type === 'v' && n.length === 1) y += n[0];
     else throw new Error(`Unknown path step ${type}${text}.`);
     return [type === 'M' ? 'M' : 'L', x, y];
@@ -348,9 +339,11 @@ const toSvg = ({ width, height, bleed, colours, drawn }: Omit<Art, 'svg'>) => {
     // A nested svg cuts the cloth at its box. Unlike a clipPath it needs no id,
     // so many prints can share a page.
     `<svg x="${bx}" y="${by}" width="${bw}" height="${bh}" viewBox="${bx} ${by} ${bw} ${bh}">`,
-    drawn.tint.length > 0 ? `<path class="cloth" fill="${colours.tint}" d="${d(drawn.tint)}"/>` : '',
-    drawn.dots.length > 0 ? `<path class="dots" fill="${drawn.dotColour}" d="${d(drawn.dots)}"/>` : '',
-    `<path class="stitches" fill="none" stroke="${colours.thread}" stroke-width="${short(drawn.stitchWidth)}" stroke-linecap="${drawn.cap}" d="${d(drawn.stitches)}"/>`,
+    ...drawn.layers.map(({ part, colour, steps, stroke, cap }) =>
+      stroke === undefined
+        ? `<path class="${part}" fill="${colour}" d="${d(steps)}"/>`
+        : `<path class="${part}" fill="none" stroke="${colour}" stroke-width="${short(stroke)}" stroke-linecap="${cap ?? 'butt'}" d="${d(steps)}"/>`,
+    ),
     '</svg>',
     drawn.names.length > 0 ? `<path class="names" fill="${drawn.inks.names}" d="${d(drawn.names)}"/>` : '',
     drawn.pale.length > 0 ? `<path class="names" fill="${drawn.inks.pale}" d="${d(drawn.pale)}"/>` : '',

@@ -1,8 +1,7 @@
 // What the trial page says about progress. Update this with every publish.
 const STATUS = {
   needs: [
-    ['Is this the arrangement?', 'The pattern now repeats two or three times each way for most names, so the stitches are much bigger. It is exactly today’s Hito, repeated. That leaves nowhere in the stitches to tell Sam & Tim from Sam & Tom, so pale dots carry that.'],
-    ['Which stitch?', 'Hito’s own rule is the default again, because the stitch sits right under its letter. Running stitch is the traditional version: lines close into steps and loops, and the cloth can be tinted.'],
+    ['Which styles make the cut?', 'All five from today’s Hito are here: Plain, Running stitch, Seeds, Petals and Framed. Seeds and Framed used to dot every cell. Now only the cells that carry the names get a dot. Tell me which to keep, drop or change.'],
     ['What did people say at the Studio Tour?', 'Which cards they picked up, what they asked for, and anything they said about price.'],
     ['Is the name “Hito” safe to sell under?', 'A US trademark filing for HITO seems to cover paper goods. I can’t tell who owns it or whether it’s live. Get it checked before anything sells, or choose a different shop name.'],
     ['Soon: a Lumaprints account and two sample prints', 'Two 8 × 10s on two papers come to $7.87 plus shipping and any tax. They would show whether the stitches print cleanly and whether the paper feels worth $49. Wait until the print files are ready. Nothing gets ordered until you say so.'],

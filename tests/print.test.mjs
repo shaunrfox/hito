@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { letterMarks } from '../src/codec/lettered.ts';
 import { LAYOUTS, RULES, startsFrom, unweave } from '../src/codec/weave.ts';
+import { STYLES } from '../src/look/look.ts';
 import { makeArt, MIN_CELL_MM, sizeReport, sizesFor } from '../src/print/art.ts';
 import { tagJpeg, tagPng } from '../src/print/color.ts';
 import { toPdf } from '../src/print/pdf.ts';
@@ -38,7 +39,7 @@ const pdfLines = (pdf, { bleed }) =>
 const svgDots = (svg) =>
   Array.from((/class="dots"[^>]* d="([^"]+)"/.exec(svg)?.[1] ?? '').matchAll(/M(\S+) ([^C]+)C\S+ \S+ \S+ \S+ ([^ ]+)/g), (m) => [Number(m[3]), Number(m[2])]);
 const pdfDots = (pdf, { bleed, drawn }) => {
-  const count = drawn.dots.filter(([type]) => type === 'M').length;
+  const count = (drawn.layers.find((l) => l.part === 'dots')?.steps ?? []).filter(([type]) => type === 'M').length;
   const found = pdf.matchAll(/([\d.-]+) ([\d.-]+) m\n[\d.-]+ [\d.-]+ [\d.-]+ [\d.-]+ ([\d.-]+) [\d.-]+ c/g);
   return Array.from(found, (m) => [Number(m[3]) / 72, Number(m[2]) / 72]).slice(0, count);
 };
@@ -80,6 +81,20 @@ test('the stitches in the SVG and the PDF read back to the names', async () => {
         assert.deepEqual(readLines(svgLines(art.svg), svgDots(art.svg), art), want, `svg ${rule} ${layout} ${a}`);
         assert.deepEqual(readLines(pdfLines(text(toPdf(art)), art), pdfDots(text(toPdf(art)), art), art), want, `pdf ${rule} ${layout} ${a}`);
       }
+});
+
+test('every style reads back from the SVG and the PDF, and looks different', async () => {
+  const seen = new Set();
+  for (const { key } of STYLES)
+    for (const [a, b] of [['Sam', 'Tim'], ['Sam', 'Tom'], ['محمد', 'Zoë'], ['Christopher', 'Ana']]) {
+      const art = await make(a, b, { rule: 'hito', layout: 'lettered', style: key });
+      const want = { first: a, second: b, layout: 'lettered' };
+      assert.deepEqual(readLines(svgLines(art.svg), svgDots(art.svg), art), want, `svg ${key} ${a}`);
+      const pdf = text(toPdf(art));
+      assert.deepEqual(readLines(pdfLines(pdf, art), pdfDots(pdf, art), art), want, `pdf ${key} ${a}`);
+      seen.add(art.svg);
+    }
+  assert.equal(seen.size, STYLES.length * 4);
 });
 
 const poppler = spawnSync('pdftoppm', ['-v']).error ? 'pdftoppm is not installed' : false;

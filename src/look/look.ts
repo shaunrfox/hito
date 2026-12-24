@@ -47,6 +47,14 @@ export type Look = {
   edge: Edge;
   /** Draw the tinted cloth. */
   tint: boolean;
+  /** Dot radius, as a share of one cell. */
+  dot: number;
+  /** Dots in the lettering colour, not the pale one. */
+  darkDots: boolean;
+  /** A quarter circle in each corner where two stitches meet. */
+  petals: boolean;
+  /** A line around the pattern, with a warm fill inside. */
+  frame: boolean;
 };
 
 /** The look we sell. Spread it to change one part: `{ ...LOOK, colours: COLOURWAYS[1] }`. */
@@ -57,11 +65,31 @@ export const LOOK: Look = {
   cap: 'round',
   edge: 'selvedge',
   tint: true,
+  dot: 0.13,
+  darkDots: false,
+  petals: false,
+  frame: false,
 };
 
-/** Hito's own rule keeps the first Hito's thinner, unbroken lines. */
-export const lookFor = (rule: Weave['rule']): Look =>
-  rule === 'hito' ? { ...LOOK, gap: 0, thread: 0.14 } : LOOK;
+export type StyleKey = 'plain' | 'running' | 'seeds' | 'petals' | 'framed';
+
+/**
+ * The five card styles of the first Hito, for prints in its own rule. The dots
+ * carry the names, so every style has them, and only in the cells that need one.
+ */
+export const STYLES: { key: StyleKey; label: string; look: Partial<Look> }[] = [
+  { key: 'plain', label: 'Plain', look: {} },
+  { key: 'running', label: 'Running stitch', look: { thread: 0.13, gap: 0.36, dot: 0.09 } },
+  { key: 'seeds', label: 'Seeds', look: { thread: 0.09, gap: 0.22, dot: 0.17, darkDots: true } },
+  { key: 'petals', label: 'Petals', look: { thread: 0.1, dot: 0.09, petals: true, darkDots: true } },
+  { key: 'framed', label: 'Framed', look: { dot: 0.08, darkDots: true, petals: true, frame: true } },
+];
+
+/** Hito's own rule keeps the first Hito's thinner, unbroken lines, and has styles. */
+export const lookFor = (rule: Weave['rule'], style: StyleKey = 'plain'): Look =>
+  rule === 'hito'
+    ? { ...LOOK, gap: 0, thread: 0.14, ...STYLES.find((s) => s.key === style)?.look }
+    : LOOK;
 
 export type Drawing = {
   /** The box that holds everything, in cells. Use as the SVG viewBox. */
@@ -78,9 +106,35 @@ export type Drawing = {
   /** The middles of the dots. */
   dots: { x: number; y: number }[];
   dotRadius: number;
+  dotColour: string;
+  /** Everything to draw, back to front. Paths use only M, L, C, h, v and Z. */
+  layers: Layer[];
 };
 
-const DOT = 0.13;
+export type Layer = { part: 'ground' | 'cloth' | 'petals' | 'dots' | 'stitches' | 'frame'; path: string; colour: string } & (
+  | { stroke: number; cap: 'round' | 'butt' }
+  | { stroke?: undefined }
+);
+
+const PETAL = 0.5;
+/** Clear space between the outer thread and the frame, and the frame's width. */
+const FRAME = { gap: 0.4, width: 0.22 };
+const GROUND = '#fffdf3';
+
+/** How far a control point sits along the tangent, for a quarter circle. */
+const ARC = 0.5523;
+const circle = (x: number, y: number, r: number) => {
+  const k = r * ARC;
+  const c = (...p: number[]) => `C${p.map(n).join(' ')}`;
+  return `M${n(x + r)} ${n(y)}${c(x + r, y + k, x + k, y + r, x, y + r)}${c(x - k, y + r, x - r, y + k, x - r, y)}${c(x - r, y - k, x - k, y - r, x, y - r)}${c(x + k, y - r, x + r, y - k, x + r, y)}Z`;
+};
+const petal = (x: number, y: number) => {
+  const far = n(PETAL);
+  const k = PETAL * ARC;
+  return `M${n(x)} ${n(y)}L${n(x + PETAL)} ${n(y)}C${n(x + PETAL)} ${n(y + k)} ${n(x + k)} ${n(y + PETAL)} ${n(x)} ${n(y + Number(far))}Z`;
+};
+const box = (x: number, y: number, w: number, h: number) =>
+  `M${n(x)} ${n(y)}L${n(x + w)} ${n(y)}L${n(x + w)} ${n(y + h)}L${n(x)} ${n(y + h)}Z`;
 /** Half a cell of cloth past the last thread. */
 const SELVEDGE = 0.5;
 /** How much of each tint corner is cut off, in cells. */
@@ -187,7 +241,25 @@ export const drawing = (weave: Weave, look: Look = LOOK): Drawing => {
       : outline(inner, lines(cols), lines(rows));
 
   // At a cut edge the box trims the thread flat. Elsewhere it leaves room for it.
-  const pad = over > 0 ? over : look.thread / 2;
+  const framed = look.frame && over === 0;
+  const pad = framed ? FRAME.gap + FRAME.width : over > 0 ? over : look.thread / 2;
+  const dots = (weave.dots ?? []).flatMap((row, y) => row.flatMap((on, x) => (on ? [{ x: x + 0.5, y: y + 0.5 }] : [])));
+  const { colours } = look;
+  const dotColour = tint !== '' ? colours.thread : look.darkDots ? colours.ink : colours.dot;
+  let petals = '';
+  if (look.petals)
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++)
+        if (hasStitch(weave, x, y, true) && hasStitch(weave, x, y, false)) petals += petal(x, y);
+  const round = (by: number) => box(-by, -by, cols + 2 * by, rows + 2 * by);
+  const layers: Layer[] = [
+    { part: 'ground', path: framed ? round(FRAME.gap) : '', colour: GROUND },
+    { part: 'cloth', path: tint, colour: colours.tint },
+    { part: 'petals', path: petals, colour: colours.tint },
+    { part: 'dots', path: dots.map((o) => circle(o.x, o.y, look.dot)).join(''), colour: dotColour },
+    { part: 'stitches', path: thread, colour: colours.thread, stroke: look.thread, cap: look.cap },
+    { part: 'frame', path: framed ? round(FRAME.gap + FRAME.width / 2) : '', colour: colours.ink, stroke: FRAME.width, cap: 'butt' },
+  ];
   return {
     x: -pad,
     y: -pad,
@@ -197,7 +269,9 @@ export const drawing = (weave: Weave, look: Look = LOOK): Drawing => {
     thread,
     threadWidth: look.thread,
     cap: look.cap,
-    dots: (weave.dots ?? []).flatMap((row, y) => row.flatMap((on, x) => (on ? [{ x: x + 0.5, y: y + 0.5 }] : []))),
-    dotRadius: DOT,
+    dots,
+    dotRadius: look.dot,
+    dotColour,
+    layers: layers.filter((layer) => layer.path !== ''),
   };
 };

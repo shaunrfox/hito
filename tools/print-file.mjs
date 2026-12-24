@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 
 import { tidyName } from '../src/codec/names.ts';
 import { LAYOUTS, startsFrom, unweave } from '../src/codec/weave.ts';
-import { COLOURWAYS } from '../src/look/look.ts';
+import { COLOURWAYS, STYLES } from '../src/look/look.ts';
 import { makeArt } from '../src/print/art.ts';
 import { tagJpeg, tagPng } from '../src/print/color.ts';
 import { makeLetterer } from '../src/print/lettering.ts';
@@ -56,7 +56,9 @@ export const readPrint = (ppm, art) => {
   const { pattern, bleed, colours } = art;
   const { cell, cols, rows, rule } = pattern;
   const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-  const inks = [colours.thread, colours.paper, ...(pattern.tint ? [colours.tint] : [])].map(rgb);
+  // Dots and stitches are told from everything they can lie on.
+  const under = art.drawn.layers.filter((layer) => ['ground', 'cloth', 'petals'].includes(layer.part));
+  const inks = [colours.thread, colours.paper, ...under.map((layer) => layer.colour)].map(rgb);
   const scale = Number(w) / (art.width + 2 * bleed);
   const near = (cx, cy, ink, others) => {
     const x = Math.floor((bleed + pattern.x + cx * cell) * scale);
@@ -83,6 +85,7 @@ const HELP = `node tools/print-file.mjs <first name> <second name> [options]
   --size ${LAB_SIZES.join(' | ')}     paper, in inches (8x10)
   --rule running | hito        kind of stitch (running)
   --layout lettered | mirror | open   names on the edges, or below (mirror)
+  --style ${STYLES.map((s) => s.key).join(' | ')}   for --rule hito (plain)
   --no-tint                    thread only
   --colour ${COLOURWAYS.map((c) => c.key).join(' | ')}
   --thread, --tint, --ink      your own colours, such as #6fa9c4
@@ -101,6 +104,7 @@ const main = async () => {
       size: { type: 'string', default: '8x10' },
       rule: { type: 'string', default: 'running' },
       layout: { type: 'string', default: 'mirror' },
+      style: { type: 'string', default: 'plain' },
       tint: { type: 'string' },
       'no-tint': { type: 'boolean' },
       colour: { type: 'string', default: COLOURWAYS[0].key },
@@ -126,6 +130,8 @@ const main = async () => {
   oneOf('size', LAB_SIZES);
   oneOf('rule', ['running', 'hito']);
   oneOf('layout', LAYOUTS);
+  oneOf('style', STYLES.map((s) => s.key));
+  if (o.style !== 'plain' && o.rule !== 'hito') throw new Error('--style needs --rule hito.');
   oneOf('han', ['jp', 'sc', 'tc', 'kr']);
   const dpi = Number(o.dpi);
   if (!Number.isInteger(dpi) || dpi < 72 || dpi > 1200) throw new Error('--dpi must be a whole number from 72 to 1200.');
@@ -140,6 +146,7 @@ const main = async () => {
     size: o.size,
     rule: o.rule,
     layout: o.layout,
+    style: o.style,
     look: { colours: { ...found, ...own }, tint: !o['no-tint'] },
     bleed: o.bleed,
     names: o['no-caption'] ? false : await letter(first, second, { layout: o.layout, rule: o.rule, han: o.han }),
@@ -153,7 +160,7 @@ const main = async () => {
 
   mkdirSync(o.out, { recursive: true });
   const slug = [first, second].map((n) => n.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').slice(0, 24) || 'blank').join('_');
-  const base = resolve(o.out, `hito_${o.size}_${o.layout}_${slug}`);
+  const base = resolve(o.out, `hito_${o.size}_${o.layout}_${o.style === 'plain' ? '' : `${o.style}_`}${slug}`);
   const files = { png: await tagPng(rasterize(pdf, art, dpi, 'png'), dpi), pdf };
   if (o.jpg) files.jpg = tagJpeg(rasterize(pdf, art, dpi, 'jpeg'), dpi);
   for (const [type, data] of Object.entries(files)) {

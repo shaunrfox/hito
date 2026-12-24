@@ -39,6 +39,7 @@ Build with `npm run build`. The output is a static site in `dist/`.
 
 ```sh
 node tools/print-file.mjs Olivia Noah --size 8x10 --out prints
+node tools/print-file.mjs Olivia Noah --layout lettered --rule hito --style petals
 ```
 
 This writes two files at the exact paper size: a 300 dpi PNG to send to the lab, and a vector PDF. It reads the names back from the picture's pixels first, and writes nothing if they do not match. It needs `pdftoppm` (poppler-utils). Run it with `--help` for the sizes, layouts, colors, bleed, and JPEG.

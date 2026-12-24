@@ -53,11 +53,12 @@ export const toPdf = (art: Art): Uint8Array => {
     `1 0 0 -1 ${num(b)} ${num(b + h)} cm`,
     // The cloth ends at a clean cut, so nothing is drawn past its box.
     `q ${box} re W n`,
-    ...(drawn.tint.length > 0 ? [`${rgb(art.colours.tint)} rg`, path(drawn.tint), 'f'] : []),
-    ...(drawn.dots.length > 0 ? [`${rgb(drawn.dotColour)} rg`, path(drawn.dots), 'f'] : []),
-    `${rgb(art.colours.thread)} RG ${num(drawn.stitchWidth * PT)} w ${drawn.cap === 'round' ? '1' : '0'} J`,
-    path(drawn.stitches),
-    'S Q',
+    ...drawn.layers.flatMap(({ colour, steps, stroke, cap }) =>
+      stroke === undefined
+        ? [`${rgb(colour)} rg`, path(steps), 'f']
+        : [`${rgb(colour)} RG ${num(stroke * PT)} w ${cap === 'round' ? '1' : '0'} J`, path(steps), 'S'],
+    ),
+    'Q',
     ...(drawn.names.length > 0 ? [`${rgb(drawn.inks.names)} rg`, path(drawn.names), 'f'] : []),
     ...(drawn.pale.length > 0 ? [`${rgb(drawn.inks.pale)} rg`, path(drawn.pale), 'f'] : []),
   ].join('\n');
