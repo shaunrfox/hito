@@ -59,8 +59,7 @@ export const toPdf = (art: Art): Uint8Array => {
         : [`${rgb(colour)} RG ${num(stroke * PT)} w ${cap === 'round' ? '1' : '0'} J`, path(steps), 'S'],
     ),
     'Q',
-    ...(drawn.names.length > 0 ? [`${rgb(drawn.inks.names)} rg`, path(drawn.names), 'f'] : []),
-    ...(drawn.pale.length > 0 ? [`${rgb(drawn.inks.pale)} rg`, path(drawn.pale), 'f'] : []),
+    ...(drawn.names.length > 0 ? [`${rgb(drawn.nameColour)} rg`, path(drawn.names), 'f'] : []),
   ].join('\n');
 
   const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));

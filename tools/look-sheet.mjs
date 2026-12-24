@@ -59,7 +59,7 @@ const lettered = (names, look, width, height, margin = 0.1) => {
   const w = weave(...names, 'lettered');
   const d = drawing(w, look);
   const { across, down } = letterMarks(...names, w.rule);
-  const text = (m, x, y) => `<text x="${x}" y="${y}" fill="${m.on ? '#16242c' : '#8fa6b1'}">${m.text}</text>`;
+  const text = (m, x, y) => `<text x="${x}" y="${y}" fill="#16242c">${m.text}</text>`;
   const letters = [...across.map((m) => text(m, m.at, -1)), ...down.map((m) => text(m, -0.97, m.at))].join('');
   const dots = d.dots.map((o) => `<circle cx="${o.x}" cy="${o.y}" r="${d.dotRadius}"/>`).join('');
   // The same room is kept on all four sides, so the pattern stays in the middle.

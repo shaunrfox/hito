@@ -13,8 +13,8 @@ const MM_PER_IN = 25.4;
 export const MIN_CELL_MM = 1.5;
 /** Type sizes below this many points are hard to read. Single capitals can go smaller. */
 export const MIN_NAME_PT = { caption: 6, lettered: 4 };
-/** Letters on the edges: dark over a line that starts with a stitch, pale over the rest. */
-export const EDGE_INKS = { dark: '#16242c', pale: '#8fa6b1' };
+/** Every letter on the edges. Darker than a caption, so the names stand clear of the stitches. */
+export const EDGE_INK = '#16242c';
 /** What a lab trims off each side when it asks for bleed. */
 export const BLEED = 0.125;
 
@@ -37,7 +37,7 @@ export type ArtOptions = {
 type Box = { x: number; y: number; width: number; height: number };
 
 /** Outlines on the paper. `x` is the left end, `y` the baseline, `em` the letter size. */
-export type Placed = Line & { x: number; y: number; em: number; pale: boolean };
+export type Placed = Line & { x: number; y: number; em: number };
 
 /** One layer of `drawing` in look.ts, in inches. */
 export type PrintLayer = { part: Layer['part']; steps: Step[]; colour: string; stroke?: number; cap?: 'round' | 'butt' };
@@ -50,9 +50,7 @@ export type Shapes = {
   layers: PrintLayer[];
   dotColour: string;
   names: Step[];
-  /** Letters in the paler ink. */
-  pale: Step[];
-  inks: { names: string; pale: string };
+  nameColour: string;
 };
 
 /** Everything on the paper. Inches from the top left trim corner. */
@@ -203,14 +201,12 @@ const edgeLetters = (
     ...across.map((mark) => ({
       ...mark,
       em,
-      pale: !mark.dark,
       x: x + middle(mark.at) - (mark.width * em) / 2,
       y: box.y - EDGE_GAP * cell - tops.down * em,
     })),
     ...down.map((mark) => ({
       ...mark,
       em,
-      pale: !mark.dark,
       x: column - (mark.width * em) / 2,
       y: y + middle(mark.at) + ((sides.up - sides.down) / 2) * em,
     })),
@@ -258,7 +254,6 @@ export const makeArt = (options: ArtOptions): Art => {
       : caption.lines.map((line, i) => ({
           ...line,
           em: caption.em,
-          pale: false,
           x: (width - line.width * caption.em) / 2,
           y: box.y + box.height + em * GAP + caption.em * (CAPS + LEADING * i),
         }));
@@ -275,8 +270,6 @@ export const makeArt = (options: ArtOptions): Art => {
 
   const onPaper = (steps: Step[], x: number, y: number, scale: number) =>
     steps.map(([type, ...n]): Step => [type, ...n.map((v, i) => (i % 2 === 0 ? x : y) + v * scale)]);
-  const letters = (pale: boolean) =>
-    placed.filter((line) => line.pale === pale).flatMap((line) => onPaper(line.steps, line.x, line.y, line.em));
   const art = {
     size,
     layout,
@@ -300,9 +293,8 @@ export const makeArt = (options: ArtOptions): Art => {
         ...(layer.stroke === undefined ? {} : { stroke: layer.stroke * cell, cap: layer.cap }),
       })),
       dotColour: cloth.dotColour,
-      names: letters(false),
-      pale: letters(true),
-      inks: layout === 'lettered' ? { names: EDGE_INKS.dark, pale: EDGE_INKS.pale } : { names: colours.ink, pale: colours.ink },
+      names: placed.flatMap((line) => onPaper(line.steps, line.x, line.y, line.em)),
+      nameColour: layout === 'lettered' ? EDGE_INK : colours.ink,
     },
   };
   return { ...art, svg: toSvg(art) };
@@ -345,8 +337,7 @@ const toSvg = ({ width, height, bleed, colours, drawn }: Omit<Art, 'svg'>) => {
         : `<path class="${part}" fill="none" stroke="${colour}" stroke-width="${short(stroke)}" stroke-linecap="${cap ?? 'butt'}" d="${d(steps)}"/>`,
     ),
     '</svg>',
-    drawn.names.length > 0 ? `<path class="names" fill="${drawn.inks.names}" d="${d(drawn.names)}"/>` : '',
-    drawn.pale.length > 0 ? `<path class="names" fill="${drawn.inks.pale}" d="${d(drawn.pale)}"/>` : '',
+    drawn.names.length > 0 ? `<path class="names" fill="${drawn.nameColour}" d="${d(drawn.names)}"/>` : '',
     '</svg>',
   ].join('');
 };

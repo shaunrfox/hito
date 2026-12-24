@@ -99,10 +99,10 @@ ol li>b{font:600 26px/1 'Source Code Pro',monospace;color:var(--go)}
 <script>
 {
 const $=i=>document.getElementById(i),{weave,unweave,stitches,cloth,cellsOf,startsFrom,tidyName,isOn,letterMarks,drawing,lookFor,STYLES}=Hito;
-const C=lookFor('hito').colours,THREAD=C.thread,TINT=C.tint,INK='#16242c',PALE='#8fa6b1',HOT='#c2410c';
+const C=lookFor('hito').colours,THREAD=C.thread,TINT=C.tint,INK='#16242c',HOT='#c2410c';
 const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
 const esc=t=>t.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
-const LEAD={lettered:'Each letter sits over one line of stitches and decides how that line starts. Dark letters start with a stitch, pale ones with a gap. The pattern repeats a few times. The dots are what tell Sam & Tim from Sam & Tom.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle.',open:'Both names are mixed into every stitch, with no symmetry.'};
+const LEAD={lettered:'Each letter sits over one line of stitches and decides how that line starts. Vowels start with a stitch, consonants with a gap. The pattern repeats a few times. The dots are what tell Sam & Tim from Sam & Tom.',mirror:'Both names are mixed into every stitch, and the halves meet in the middle.',open:'Both names are mixed into every stitch, with no symmetry.'};
 $('styles').insertAdjacentHTML('beforeend',STYLES.map((t,i)=>`<label><input type="radio" name="style" id="s${i}" value="${t.key}"${i?'':' checked'}><i></i><span>${t.label}</span></label>`).join(''));
 const look=()=>({...lookFor(val('rule'),val('style')),tint:!!val('fill')});
 const paintLayers=(c,d)=>{for(const l of d.layers){const p=new Path2D(l.path);if(l.stroke){c.lineWidth=l.stroke;c.lineCap=l.cap;c.strokeStyle=l.colour;c.stroke(p)}else{c.fillStyle=l.colour;c.fill(p)}}};
@@ -119,7 +119,7 @@ const draw=(cv,w,marks,hot)=>{
     c.textAlign='center';c.textBaseline='middle';c.font='600 .88px "Source Code Pro",monospace';
     const corner=hot==='corner',one=hot&&!corner?marks[hot.side][hot.i]:null;
     for(const side of['across','down'])marks[side].forEach((k,i)=>{
-      c.fillStyle=(one&&hot.side===side&&hot.i===i)||corner?HOT:k.on?INK:PALE;
+      c.fillStyle=(one&&hot.side===side&&hot.i===i)||corner?HOT:INK;
       side==='across'?c.fillText(k.text,k.at+off,-1-lift):c.fillText(k.text,-.97-lift,k.at+off);
     });
     if(hot){

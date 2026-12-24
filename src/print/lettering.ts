@@ -30,8 +30,8 @@ export type Step = [type: string, ...points: number[]];
 /** A line of names as outlines. Units are ems, `y` points down, the baseline is 0. */
 export type Line = { text: string; width: number; steps: Step[] };
 
-/** One letter on the pattern's edge, over line `at`. `dark` when its line starts with a stitch. */
-export type EdgeLetter = Line & { at: number; dark: boolean };
+/** One letter on the pattern's edge, over line `at`. */
+export type EdgeLetter = Line & { at: number };
 
 export type Lettering = {
   /** Letters along the top and down the left side, for the lettered layout. */
@@ -269,11 +269,11 @@ export const makeLetterer = (read: ReadFont) => {
       const seen = new Map<string, Line>();
       const set = async (side: Mark[]) => {
         const out: EdgeLetter[] = [];
-        for (const { text, at, on } of side) {
+        for (const { text, at } of side) {
           // Names repeat along the edge, so each letter is set once.
           const line = seen.get(text) ?? (await setLine([{ text, name: true }]));
           seen.set(text, line);
-          out.push({ ...line, at, dark: on });
+          out.push({ ...line, at });
         }
         return out;
       };

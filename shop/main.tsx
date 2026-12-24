@@ -206,7 +206,7 @@ const Shop = () => {
         <div className="how">
           <div>
             <h3>Letters start the lines</h3>
-            <p>Each letter sits over one line of stitches. A dark letter starts its line with a stitch, and a pale one starts with a gap.</p>
+            <p>Each letter sits over one line of stitches. A vowel starts its line with a stitch, and a consonant starts with a gap.</p>
           </div>
           <div>
             <h3>The lines make the pattern</h3>

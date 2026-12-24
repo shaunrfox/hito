@@ -120,9 +120,9 @@ test('names in many scripts become outlines that stay on the paper', async () =>
     for (const layout of ['mirror', 'lettered']) {
       const art = await make(a, b, { size: '11x14', layout });
       assert.deepEqual(art.missing, [], script);
-      assert.ok(art.drawn.names.length + art.drawn.pale.length > 20, script);
+      assert.ok(art.drawn.names.length > 20, script);
       const { width, height, pattern } = art;
-      for (const [, ...n] of [...art.drawn.names, ...art.drawn.pale])
+      for (const [, ...n] of art.drawn.names)
         for (let i = 0; i < n.length; i += 2) {
           assert.ok(n[i] > 0.2 && n[i] < width - 0.2 && n[i + 1] > 0.2 && n[i + 1] < height - 0.2, `${script} ${layout}`);
           const { box: b2 } = pattern;
@@ -167,12 +167,12 @@ test('lettered prints centre each letter on its own line, and turn the paper', a
     const { x, y, cell, box: cloth } = art.pattern;
     const { across, down } = letterMarks('Olivia', 'Noah', rule);
     assert.equal(art.names.length, across.length + down.length);
+    assert.equal(art.svg.match(/class="names"/g).length, 1, 'every letter is one colour');
     // In `hito` a line is a strip, so its middle is half a cell on.
     const shift = rule === 'hito' ? 0.5 : 0;
     [...across, ...down].forEach((mark, i) => {
       const placed = art.names[i];
       assert.equal(placed.text, mark.text);
-      assert.equal(placed.pale, !mark.on);
       if (i < across.length) {
         assert.ok(Math.abs(placed.x + (placed.width * placed.em) / 2 - (x + (mark.at + shift) * cell)) < 1e-9);
         assert.ok(Math.abs(placed.y - (cloth.y - 0.7 * cell)) < 0.05 * cell);
