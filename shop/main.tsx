@@ -5,9 +5,10 @@ import './shop.css';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { letterMarks } from '../src/codec/lettered.ts';
 import { tidyName } from '../src/codec/names.ts';
-import { weave } from '../src/codec/weave.ts';
-import { drawing, lookFor, STYLES, type StyleKey } from '../src/look/look.ts';
+import { stitches, weave } from '../src/codec/weave.ts';
+import { drawing, type Layer, lookFor, STYLES, type StyleKey } from '../src/look/look.ts';
 import { type Art, makeArt } from '../src/print/art.ts';
 import { fromUrl, makeLetterer } from '../src/print/lettering.ts';
 import { labSizes } from '../src/print/sizes.ts';
@@ -58,22 +59,44 @@ const usePrint = (order: Order) => {
   return { ...drawn, ready: drawn.key === key && !drawn.failed };
 };
 
-const Swatch = ({ order, style }: { order: Order; style: StyleKey }) => {
-  const small = useMemo(() => {
-    const whole = weave(tidyName(order.first), tidyName(order.second), 'lettered', 'hito');
-    const n = 4;
-    const part = { ...whole, h: whole.h.slice(0, n), v: whole.v.slice(0, n), dots: whole.dots?.slice(0, n).map((row) => row.slice(0, n)) };
-    return { w: part.h.length, h: part.v.length, layers: drawing(part, lookFor('hito', style)).layers };
-  }, [order.first, order.second, style]);
+type Cut = { order: Order; style?: StyleKey; x?: number; y?: number; width: number; height: number; only?: Layer['part'][] };
+
+/** Part of the buyer's own pattern, measured in cells. */
+const Crop = ({ order, style = order.style, x = 0, y = 0, width, height, only }: Cut) => {
+  const layers = useMemo(
+    () => drawing(weave(tidyName(order.first), tidyName(order.second), 'lettered', 'hito'), lookFor('hito', style)).layers,
+    [order.first, order.second, style],
+  );
   return (
-    <svg viewBox={`-0.75 -0.75 ${String(small.w + 1.5)} ${String(small.h + 1.5)}`} aria-hidden="true">
-      {small.layers.map((l) =>
-        l.stroke === undefined ? (
-          <path key={l.part} d={l.path} fill={l.colour} />
-        ) : (
-          <path key={l.part} d={l.path} fill="none" stroke={l.colour} strokeWidth={l.stroke} strokeLinecap={l.cap} />
-        ),
-      )}
+    <svg viewBox={[x, y, width, height].join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      {layers
+        .filter((l) => (only ? only.includes(l.part) : l.part !== 'frame'))
+        .map((l) =>
+          l.stroke === undefined ? (
+            <path key={l.part} d={l.path} fill={l.colour} />
+          ) : (
+            <path key={l.part} d={l.path} fill="none" stroke={l.colour} strokeWidth={l.stroke} strokeLinecap={l.cap} />
+          ),
+        )}
+    </svg>
+  );
+};
+
+/** The first name's letters, each over the one line of stitches it starts. */
+const LetterLines = ({ order }: { order: Order }) => {
+  const [first, second] = [tidyName(order.first), tidyName(order.second)];
+  const { across } = letterMarks(first, second, 'hito');
+  const from = Math.min(...across.map((mark) => mark.at));
+  const { colours } = lookFor('hito');
+  const lines = stitches(weave(first, second, 'lettered', 'hito')).filter((s) => s.across && s.x < from + 6);
+  return (
+    <svg viewBox={`${String((Number.isFinite(from) ? from : 0) - 0.07)} -1.07 6.14 4.14`} aria-hidden="true">
+      {across.map((mark) => (
+        <text key={mark.at} x={mark.at + 0.5} y={-0.4} fontSize={0.72} textAnchor="middle" fill="currentColor">
+          {mark.text}
+        </text>
+      ))}
+      <path d={lines.map((s) => `M${String(s.x + 0.12)} ${String(s.y)}h.76`).join('')} stroke={colours.thread} strokeWidth={0.14} strokeLinecap="round" />
     </svg>
   );
 };
@@ -127,7 +150,10 @@ const Shop = () => {
 
   return (
     <>
-      <p className="test">Test shop. Nothing is for sale yet, and prices are placeholders.</p>
+      <header>
+        <b>Hito</b>
+        <p>Test shop. Nothing is for sale yet, and prices are placeholders.</p>
+      </header>
       <main>
         <div className="wall">
           <div className="room">
@@ -159,13 +185,13 @@ const Shop = () => {
             {STYLES.map(({ key, label }) => (
               <label key={key}>
                 <input type="radio" name="style" id={`style-${key}`} checked={order.style === key} onChange={() => change({ style: key })} />
-                <i><Swatch order={order} style={key} /></i>
+                <i><Crop order={order} style={key} x={-0.07} y={-0.07} width={3.14} height={3.14} /></i>
                 <span>{label}</span>
               </label>
             ))}
           </fieldset>
           <fieldset className="sizes">
-            <legend>Size, in inches</legend>
+            <legend>Size</legend>
             {SHOP_SIZES.map((size) => (
               <label key={size}>
                 <input
@@ -177,7 +203,7 @@ const Shop = () => {
                   onChange={() => change({ size })}
                 />
                 <span>
-                  <b>{spoken(size)}</b> ${PRICES[size]}
+                  <b>{spoken(size)} in</b> ${PRICES[size]}
                 </span>
               </label>
             ))}
@@ -189,7 +215,7 @@ const Shop = () => {
               </p>
             )}
             <button type="submit" id="buy" disabled={problem !== null || !ready}>
-              Buy this print, {price}
+              Buy this print <span>{price}</span>
             </button>
             <p aria-live="polite" className={problem ? 'problem' : ''} id="note">
               {problem ??
@@ -201,18 +227,25 @@ const Shop = () => {
         </form>
       </main>
 
+      <div className={`close ${order.style}`}>
+        <Crop order={order} x={0.5} y={0.5} width={8} height={3} />
+      </div>
+
       <section>
         <h2>How to read your print</h2>
         <div className="how">
           <div>
+            <LetterLines order={order} />
             <h3>Letters start the lines</h3>
             <p>Each letter sits over one line of stitches. A vowel starts its line with a stitch, and a consonant starts with a gap.</p>
           </div>
           <div>
+            <Crop order={order} x={-0.07} y={-1.07} width={6.14} height={4.14} only={['stitches']} />
             <h3>The lines make the pattern</h3>
             <p>Where the two names cross, the lines join into steps, crosses and boxes. Then the pattern repeats.</p>
           </div>
           <div>
+            <Crop order={order} x={-0.07} y={-1.07} width={6.14} height={4.14} only={['dots']} />
             <h3>The dots spell the names</h3>
             <p>Sam &amp; Tim and Sam &amp; Tom have the same stitches. Their dots are different, so every pair gets its own print.</p>
           </div>
