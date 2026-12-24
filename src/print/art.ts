@@ -103,8 +103,8 @@ const LEADING = 1.7;
 /** Height of a capital letter, in letter sizes. */
 const CAPS = 0.66;
 /** In cells, for letters on the edges: how tall a capital is, and pattern to letters. */
-const EDGE_CAPS = 0.68;
-const EDGE_GAP = 1;
+const EDGE_CAPS = 0.58;
+const EDGE_GAP = 0.7;
 /** Largest cell on a lettered print, as a share of the short side, so short names stay calm. */
 const EDGE_CELL = 0.065;
 /** In cells: least space between two letters, when a script is taller or wider than capitals. */

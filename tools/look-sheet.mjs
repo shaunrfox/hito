@@ -60,13 +60,13 @@ const lettered = (names, look, width, height, margin = 0.1) => {
   const d = drawing(w, look);
   const { across, down } = letterMarks(...names, w.rule);
   const text = (m, x, y) => `<text x="${x}" y="${y}" fill="${m.on ? '#16242c' : '#8fa6b1'}">${m.text}</text>`;
-  const letters = [...across.map((m) => text(m, m.at, -1.25)), ...down.map((m) => text(m, -1.3, m.at))].join('');
+  const letters = [...across.map((m) => text(m, m.at, -1)), ...down.map((m) => text(m, -0.97, m.at))].join('');
   const dots = d.dots.map((o) => `<circle cx="${o.x}" cy="${o.y}" r="${d.dotRadius}"/>`).join('');
   // The same room is kept on all four sides, so the pattern stays in the middle.
   const room = 1.8;
   const s = Math.min((width * (1 - 2 * margin)) / (d.width + 2 * room), (height - 2 * margin * width) / (d.height + 2 * room));
   const [x, y] = [(width - d.width * s) / 2 - d.x * s, (height - d.height * s) / 2 - d.y * s];
-  return `<svg width="${width}" height="${height}" style="background:${look.colours.paper}"><g transform="translate(${x} ${y}) scale(${s})"><svg x="${d.x}" y="${d.y}" width="${d.width}" height="${d.height}" viewBox="${d.x} ${d.y} ${d.width} ${d.height}"><path d="${d.tint}" fill="${look.colours.tint}"/><g fill="${d.tint ? look.colours.thread : look.colours.dot}">${dots}</g><path d="${d.thread}" fill="none" stroke="${look.colours.thread}" stroke-width="${d.threadWidth}" stroke-linecap="${d.cap}"/></svg><g font-family="'Source Code Pro',monospace" font-size="1" font-weight="600" text-anchor="middle" dominant-baseline="central">${letters}</g></g></svg>`;
+  return `<svg width="${width}" height="${height}" style="background:${look.colours.paper}"><g transform="translate(${x} ${y}) scale(${s})"><svg x="${d.x}" y="${d.y}" width="${d.width}" height="${d.height}" viewBox="${d.x} ${d.y} ${d.width} ${d.height}"><path d="${d.tint}" fill="${look.colours.tint}"/><g fill="${d.tint ? look.colours.thread : look.colours.dot}">${dots}</g><path d="${d.thread}" fill="none" stroke="${look.colours.thread}" stroke-width="${d.threadWidth}" stroke-linecap="${d.cap}"/></svg><g font-family="'Source Code Pro',monospace" font-size="0.88" font-weight="600" text-anchor="middle" dominant-baseline="central">${letters}</g></g></svg>`;
 };
 
 /** A finished print: the pattern with the names under it. All in one unit. */

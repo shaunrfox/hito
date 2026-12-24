@@ -116,11 +116,11 @@ const draw=(cv,w,marks,hot)=>{
   paintLayers(c,d);
   if(marks){
     const off=w.rule==='hito'?.5:0,run=w.rule==='running';
-    c.textAlign='center';c.textBaseline='middle';c.font='600 1px "Source Code Pro",monospace';
+    c.textAlign='center';c.textBaseline='middle';c.font='600 .88px "Source Code Pro",monospace';
     const corner=hot==='corner',one=hot&&!corner?marks[hot.side][hot.i]:null;
     for(const side of['across','down'])marks[side].forEach((k,i)=>{
       c.fillStyle=(one&&hot.side===side&&hot.i===i)||corner?HOT:k.on?INK:PALE;
-      side==='across'?c.fillText(k.text,k.at+off,-1.25-lift):c.fillText(k.text,-1.3-lift,k.at+off);
+      side==='across'?c.fillText(k.text,k.at+off,-1-lift):c.fillText(k.text,-.97-lift,k.at+off);
     });
     if(hot){
       c.strokeStyle=HOT;c.lineWidth=d.threadWidth*1.25;c.beginPath();

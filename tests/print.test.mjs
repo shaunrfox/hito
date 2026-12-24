@@ -175,7 +175,7 @@ test('lettered prints centre each letter on its own line, and turn the paper', a
       assert.equal(placed.pale, !mark.on);
       if (i < across.length) {
         assert.ok(Math.abs(placed.x + (placed.width * placed.em) / 2 - (x + (mark.at + shift) * cell)) < 1e-9);
-        assert.ok(placed.y <= cloth.y - cell + 1e-9);
+        assert.ok(Math.abs(placed.y - (cloth.y - 0.7 * cell)) < 0.05 * cell);
       } else {
         const middle = y + (mark.at + shift) * cell;
         assert.ok(Math.abs(placed.y - 0.33 * placed.em - middle) < 0.15 * cell);
