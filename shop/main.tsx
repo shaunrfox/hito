@@ -101,18 +101,20 @@ const LetterLines = ({ order }: { order: Order }) => {
   );
 };
 
-/** Seconds between strips, and how long one takes to turn over, rest and turn back. */
-const STRIP = { every: 1.6, turn: 2.8, rest: 4 };
+/** Seconds between pulls, how long one takes, and the rest before the next stitch along. */
+const PULL = { every: 2.2, slide: 4, rest: 4 };
+/** A stitch and its thread, in cells. */
+const STITCH = { long: 0.7, thick: 0.11 };
 const ease = (n: number) => {
   const t = Math.min(1, Math.max(0, n));
   return t * t * (3 - 2 * t);
 };
 
 /**
- * A quiet strip of filled hitomezashi grown from the two names: vowels and
- * consonants set the lines, and crossing a stitch changes the tone. Now and then
- * one row or column turns over and back. That moves the two lines beside it, so
- * every resting state is still a true pattern.
+ * A quiet strip of hitomezashi grown from the two names: vowels and consonants
+ * set where each line of stitches starts, and the cloth changes tone across a
+ * stitch. Now and then two lines side by side are pulled along by one stitch,
+ * and the cloth between them changes. Every resting state is a true pattern.
  */
 const Cloth = ({ first, second }: { first: string; second: string }) => {
   const box = useRef<HTMLCanvasElement>(null);
@@ -130,28 +132,52 @@ const Cloth = ({ first, second }: { first: string; second: string }) => {
 
     const paint = () => {
       const [cols, rows] = [filled[0]?.length ?? 0, filled.length];
-      const turning: { row: boolean; at: number; age: number }[] = [];
-      const life = 2 * STRIP.turn + STRIP.rest + 2;
-      for (let k = Math.max(1, Math.ceil((time - life) / STRIP.every)); k * STRIP.every <= time; k++) {
-        const row = k % 3 === 0;
-        turning.push({ row, at: (k * 7919) % (row ? rows : cols), age: time - k * STRIP.every });
+      // How far each line has been pulled, in stitches, and how far each strip has changed.
+      const pulled = { row: new Map<number, number>(), col: new Map<number, number>() };
+      const changed = { row: new Map<number, number>(), col: new Map<number, number>() };
+      const life = 2 * PULL.slide + PULL.rest;
+      for (let k = Math.max(1, Math.ceil((time - life) / PULL.every)); k * PULL.every <= time; k++) {
+        const way = k % 3 === 0 ? 'row' : 'col';
+        const at = (k * 7919) % (way === 'row' ? rows : cols);
+        const age = time - k * PULL.every;
+        const far = ease(age / PULL.slide) + ease((age - PULL.slide - PULL.rest) / PULL.slide);
+        for (const line of [at, at + 1]) pulled[way].set(line, (pulled[way].get(line) ?? 0) + far);
+        const was = changed[way].get(at) ?? 0;
+        const now = 1 - Math.abs(1 - far);
+        changed[way].set(at, was + now * (1 - 2 * was));
       }
+
+      pen.setTransform(1, 0, 0, 1, 0, 0);
       pen.clearRect(0, 0, canvas.width, canvas.height);
-      pen.fillStyle = getComputedStyle(canvas).color;
+      // Half a cell up and left, so no line of stitches sits on the edge.
+      pen.translate(-Math.round(cell / 2), -Math.round(cell / 2));
+      const colours = getComputedStyle(canvas);
+      pen.fillStyle = colours.getPropertyValue('--fill');
       for (let y = 0; y < rows; y++)
         for (let x = 0; x < cols; x++) {
           let tone = filled[y][x];
-          for (const strip of turning) {
-            if ((strip.row ? y : x) !== strip.at) continue;
-            // It runs along the strip, like a thread being pulled.
-            const age = strip.age - (2 * (strip.row ? x : y)) / (strip.row ? cols : rows);
-            const over = ease(age / STRIP.turn) * (1 - ease((age - STRIP.turn - STRIP.rest) / STRIP.turn));
-            tone += over * (1 - 2 * tone);
-          }
+          for (const over of [changed.row.get(y), changed.col.get(x)]) if (over !== undefined) tone += over * (1 - 2 * tone);
           if (tone < 0.004) continue;
           pen.globalAlpha = tone;
           pen.fillRect(x * cell, y * cell, cell, cell);
         }
+
+      pen.globalAlpha = 1;
+      pen.strokeStyle = colours.color;
+      pen.lineCap = 'round';
+      pen.lineWidth = STITCH.thick * cell;
+      pen.beginPath();
+      const inset = (1 - STITCH.long + STITCH.thick) / 2;
+      const line = (at: number, long: number, starts: boolean, far: number, across: boolean) => {
+        for (let i = (starts ? 0 : 1) + (far % 2) - 2; i < long; i += 2) {
+          const [from, to, side] = [(i + inset) * cell, (i + 1 - inset) * cell, at * cell];
+          pen.moveTo(across ? from : side, across ? side : from);
+          pen.lineTo(across ? to : side, across ? side : to);
+        }
+      };
+      for (let y = 0; y <= rows; y++) line(y, cols, v[y % v.length], pulled.row.get(y) ?? 0, true);
+      for (let x = 0; x <= cols; x++) line(x, rows, h[x % h.length], pulled.col.get(x) ?? 0, false);
+      pen.stroke();
     };
 
     const fit = () => {
@@ -159,9 +185,9 @@ const Cloth = ({ first, second }: { first: string; second: string }) => {
       canvas.width = Math.round(canvas.clientWidth * dots);
       canvas.height = Math.round(canvas.clientHeight * dots);
       // Whole pixels, so no hairlines show between cells.
-      cell = Math.max(1, Math.round(canvas.height / 8));
-      const cols = Math.ceil(canvas.width / cell);
-      filled = Array.from({ length: 8 + 1 }, () => Array.from({ length: cols }, () => 0));
+      cell = Math.max(1, Math.round(canvas.height / 7));
+      const cols = Math.ceil(canvas.width / cell) + 1;
+      filled = Array.from({ length: Math.ceil(canvas.height / cell) + 1 }, () => Array.from({ length: cols }, () => 0));
       let top = false;
       for (let x = 0; x < cols; x++) {
         if (x > 0 && h[x % h.length]) top = !top;

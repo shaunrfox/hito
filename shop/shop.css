@@ -119,8 +119,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #note { min-height: 3em; font-size: 15px; color: var(--soft); }
 #note.problem { color: var(--warn); font-weight: 600; }
 
-/* `color` is the darker of the two tones. */
-.cloth { display: block; width: 100%; height: clamp(120px, 13vw, 200px); background: #f7fafb; color: #e6eff4; }
+/* `color` is the thread, in the first Hito's stitch blue. */
+.cloth { display: block; width: 100%; height: clamp(120px, 13vw, 200px); background: #fff; color: #b4d4e3; --fill: #eff5f8; }
 
 section { max-width: 1320px; margin: auto; padding: clamp(48px, 7vw, 104px) clamp(20px, 3vw, 44px); }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(32px, 5vw, 80px); margin: clamp(28px, 4vw, 56px) 0 clamp(40px, 6vw, 80px); }
